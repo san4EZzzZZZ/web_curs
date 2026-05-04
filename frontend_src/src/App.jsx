@@ -1,0 +1,579 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
+
+import "./styles.css";
+
+const STORAGE_KEY = "tms_token";
+
+const initialTaskForm = {
+  title: "",
+  description: "",
+  status: "todo",
+  priority: "medium",
+  due_date: "",
+};
+
+const kanbanStatuses = ["todo", "in_progress", "done"];
+
+function normalizeDueDate(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString();
+}
+
+function formatDueDate(value) {
+  if (!value) return "Без дедлайна";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Без дедлайна";
+  return date.toLocaleString("ru-RU", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function mapStatus(status) {
+  if (status === "todo") return "To Do";
+  if (status === "in_progress") return "In Progress";
+  return "Done";
+}
+
+function mapPriority(priority) {
+  if (priority === "low") return "Low";
+  if (priority === "medium") return "Medium";
+  return "High";
+}
+
+function formatApiError(detail) {
+  if (!detail) return "Unknown error";
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const location = Array.isArray(item.loc) ? item.loc.join(" -> ") : "field";
+          return `${location}: ${item.msg || "invalid value"}`;
+        }
+        return "validation error";
+      })
+      .join("; ");
+  }
+  if (typeof detail === "object") {
+    if (detail.message) return detail.message;
+    return JSON.stringify(detail);
+  }
+  return String(detail);
+}
+
+async function request(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(formatApiError(payload.detail) || `HTTP ${response.status}`);
+  }
+  return payload;
+}
+
+async function authRequest(path, token, options = {}) {
+  if (!token) throw new Error("Нужна авторизация");
+  return request(path, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(options.headers || {}),
+    },
+  });
+}
+
+function AuthLayout({ title, subtitle, children }) {
+  return (
+    <main className="auth-shell">
+      <div className="bg-shape bg-shape-a" />
+      <div className="bg-shape bg-shape-b" />
+
+      <div className="auth-frame">
+        <div className="auth-brand">
+          <div className="auth-logo">LT</div>
+          <p>LeaderTask</p>
+        </div>
+
+        <section className="panel auth-box">
+          <h1>{title}</h1>
+          <p className="subtitle">{subtitle}</p>
+          {children}
+
+          <div className="auth-divider"><span>или</span></div>
+
+          <div className="social-grid">
+            <button type="button" className="social-btn">Продолжить с Mail.ru</button>
+            <button type="button" className="social-btn">Продолжить с Яндекс</button>
+            <button type="button" className="social-btn">Продолжить с VK</button>
+          </div>
+        </section>
+
+        <p className="auth-legal">
+          Продолжая, вы соглашаетесь с <a href="#">публичной офертой</a> и <a href="#">политикой конфиденциальности</a>.
+        </p>
+      </div>
+    </main>
+  );
+}
+
+function LoginPage({ onAuth }) {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [step, setStep] = useState("email");
+  const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    const emailFromUrl = searchParams.get("email");
+    if (emailFromUrl) setEmail(emailFromUrl);
+  }, [searchParams]);
+
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+
+    if (step === "email") {
+      if (!email.trim()) {
+        setError("Введите email");
+        return;
+      }
+      setStep("password");
+      return;
+    }
+
+    try {
+      const data = await request("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      onAuth(data.access_token);
+      navigate("/app");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  return (
+    <>
+      {step === "email" ? (
+        <AuthLayout
+          title="Введите адрес электронной почты"
+          subtitle="Вы перейдете на экран входа или регистрации."
+        >
+          <form className="task-form" onSubmit={submit}>
+            <input
+              type="email"
+              placeholder="Адрес электронной почты"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+            <button type="submit" className="btn btn-primary" disabled={!email.trim()}>
+              Продолжить
+            </button>
+          </form>
+          {error && <p className="error">{error}</p>}
+          <p className="hint">Нет аккаунта? <Link to={`/register?email=${encodeURIComponent(email)}`}>Регистрация</Link></p>
+        </AuthLayout>
+      ) : (
+        <main className="auth-shell auth-shell-password">
+          <div className="password-back-wrap">
+            <button type="button" className="password-back" onClick={() => setStep("email")} aria-label="Назад">
+              ←
+            </button>
+          </div>
+
+          <div className="auth-frame password-frame">
+            <div className="auth-brand">
+              <div className="auth-logo">LT</div>
+              <p>LeaderTask</p>
+            </div>
+
+            <section className="panel auth-box password-panel">
+              <h1>С возвращением!</h1>
+              <p className="subtitle">Введите пароль для входа в аккаунт.</p>
+
+              <form className="task-form" onSubmit={submit}>
+                <input type="email" value={email} disabled />
+                <div className="password-row">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Пароль*"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    minLength={8}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="password-eye"
+                    onClick={() => setShowPassword((value) => !value)}
+                    aria-label="Показать или скрыть пароль"
+                  >
+                    {showPassword ? "Скрыть" : "Показать"}
+                  </button>
+                </div>
+                <button type="submit" className="btn btn-primary" disabled={!password.trim()}>
+                  Войти
+                </button>
+              </form>
+
+              {error && <p className="error">{error}</p>}
+              <p className="forgot-link">Забыли пароль?</p>
+            </section>
+          </div>
+        </main>
+      )}
+    </>
+  );
+}
+
+function RegisterPage({ onAuth }) {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [email, setEmail] = useState(searchParams.get("email") || "");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [error, setError] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+
+    if (password !== confirmPassword) {
+      setError("Пароли не совпадают");
+      return;
+    }
+
+    try {
+      const data = await request("/auth/register", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      onAuth(data.access_token);
+      navigate("/app");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  return (
+    <AuthLayout title="Регистрация" subtitle="Создай аккаунт и сразу начни работу с задачами.">
+      <form className="task-form" onSubmit={submit}>
+        <input type="email" placeholder="Адрес электронной почты" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <input
+          type="password"
+          placeholder="Пароль (минимум 8 символов)"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          minLength={8}
+          required
+        />
+        <input
+          type="password"
+          placeholder="Повтори пароль"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          minLength={8}
+          required
+        />
+        <button type="submit" className="btn btn-accent">Зарегистрироваться</button>
+      </form>
+      {error && <p className="error">{error}</p>}
+      <p className="hint">Уже есть аккаунт? <Link to="/login">Вход</Link></p>
+    </AuthLayout>
+  );
+}
+
+function TaskCard({ task, onToggle, onDelete, draggable = false, onDragStart }) {
+  return (
+    <article className="task-card" draggable={draggable} onDragStart={onDragStart}>
+      <div className="task-top">
+        <h3 className="task-title">{task.title}</h3>
+        <span className={`badge status ${task.status}`}>{mapStatus(task.status)}</span>
+      </div>
+      <p className="task-desc">{task.description || "Без описания"}</p>
+      <div className="meta-row">
+        <span className={`badge priority ${task.priority}`}>Priority: {mapPriority(task.priority)}</span>
+        <span className="due">Дедлайн: {formatDueDate(task.due_date)}</span>
+      </div>
+      <div className="actions">
+        <button className="btn btn-small btn-ghost" onClick={() => onToggle(task)}>
+          Сменить статус
+        </button>
+        <button className="btn btn-small btn-danger" onClick={() => onDelete(task.id)}>
+          Удалить
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function TasksPage({ token, onLogout }) {
+  const [tasks, setTasks] = useState([]);
+  const [filterStatus, setFilterStatus] = useState("all");
+  const [form, setForm] = useState(initialTaskForm);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [viewMode, setViewMode] = useState("list");
+  const [dragTaskId, setDragTaskId] = useState(null);
+
+  const filteredTasks = useMemo(() => {
+    if (filterStatus === "all") return tasks;
+    return tasks.filter((task) => task.status === filterStatus);
+  }, [tasks, filterStatus]);
+
+  const groupedTasks = useMemo(() => {
+    return {
+      todo: tasks.filter((task) => task.status === "todo"),
+      in_progress: tasks.filter((task) => task.status === "in_progress"),
+      done: tasks.filter((task) => task.status === "done"),
+    };
+  }, [tasks]);
+
+  async function loadTasks() {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await authRequest("/tasks", token, { method: "GET" });
+      setTasks(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadTasks();
+  }, [token]);
+
+  function updateFormField(field, value) {
+    setForm((prev) => ({ ...prev, [field]: value }));
+  }
+
+  async function createTask(event) {
+    event.preventDefault();
+    setError("");
+
+    const title = form.title.trim();
+    if (!title) {
+      setError("Название задачи обязательно");
+      return;
+    }
+
+    try {
+      await authRequest("/tasks", token, {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          description: form.description.trim() || null,
+          status: form.status,
+          priority: form.priority,
+          due_date: normalizeDueDate(form.due_date),
+        }),
+      });
+      setForm(initialTaskForm);
+      await loadTasks();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function updateTaskStatus(task, status) {
+    try {
+      await authRequest(`/tasks/${task.id}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      await loadTasks();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function toggleStatus(task) {
+    const next = task.status === "todo" ? "in_progress" : task.status === "in_progress" ? "done" : "todo";
+    await updateTaskStatus(task, next);
+  }
+
+  async function deleteTask(taskId) {
+    try {
+      await authRequest(`/tasks/${taskId}`, token, { method: "DELETE" });
+      await loadTasks();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function onDropStatus(targetStatus) {
+    if (dragTaskId === null) return;
+    const task = tasks.find((item) => item.id === dragTaskId);
+    setDragTaskId(null);
+    if (!task || task.status === targetStatus) return;
+    await updateTaskStatus(task, targetStatus);
+  }
+
+  return (
+    <>
+      <div className="bg-shape bg-shape-a" />
+      <div className="bg-shape bg-shape-b" />
+      <main className="app-shell">
+        <section className="hero panel">
+          <h1>Мои задачи</h1>
+          <p className="subtitle">Список и Kanban-доска в одном интерфейсе.</p>
+          <button className="btn btn-ghost" onClick={onLogout}>Выйти</button>
+        </section>
+
+        <section className="panel create-panel">
+          <h2>Новая задача</h2>
+          <form className="task-form" onSubmit={createTask}>
+            <input
+              type="text"
+              placeholder="Название"
+              value={form.title}
+              onChange={(event) => updateFormField("title", event.target.value)}
+              required
+              maxLength={255}
+            />
+            <textarea
+              placeholder="Описание"
+              value={form.description}
+              onChange={(event) => updateFormField("description", event.target.value)}
+            />
+            <div className="grid-3">
+              <select value={form.status} onChange={(event) => updateFormField("status", event.target.value)}>
+                <option value="todo">To Do</option>
+                <option value="in_progress">In Progress</option>
+                <option value="done">Done</option>
+              </select>
+              <select value={form.priority} onChange={(event) => updateFormField("priority", event.target.value)}>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+              <input
+                type="datetime-local"
+                value={form.due_date}
+                onChange={(event) => updateFormField("due_date", event.target.value)}
+              />
+            </div>
+            <button type="submit" className="btn btn-accent">Создать задачу</button>
+          </form>
+        </section>
+
+        <section className="panel list-panel">
+          <div className="list-head">
+            <h2>Мои задачи</h2>
+            <div className="controls">
+              <button className="btn btn-ghost" onClick={() => setViewMode("list")}>Список</button>
+              <button className="btn btn-ghost" onClick={() => setViewMode("kanban")}>Kanban</button>
+              <select value={filterStatus} onChange={(event) => setFilterStatus(event.target.value)}>
+                <option value="all">Все статусы</option>
+                <option value="todo">To Do</option>
+                <option value="in_progress">In Progress</option>
+                <option value="done">Done</option>
+              </select>
+              <button type="button" className="btn btn-ghost" onClick={loadTasks}>
+                {loading ? "Загрузка..." : "Обновить"}
+              </button>
+            </div>
+          </div>
+          {error && <p className="error">{error}</p>}
+
+          {viewMode === "list" && (
+            <div className="task-list">
+              {!filteredTasks.length && <p className="empty">Список задач пуст.</p>}
+              {filteredTasks.map((task) => (
+                <TaskCard key={task.id} task={task} onToggle={toggleStatus} onDelete={deleteTask} />
+              ))}
+            </div>
+          )}
+
+          {viewMode === "kanban" && (
+            <div className="kanban-grid">
+              {kanbanStatuses.map((statusKey) => (
+                <section
+                  key={statusKey}
+                  className="kanban-column"
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={() => onDropStatus(statusKey)}
+                >
+                  <h3>{mapStatus(statusKey)}</h3>
+                  <div className="kanban-cards">
+                    {groupedTasks[statusKey].map((task) => (
+                      <TaskCard
+                        key={task.id}
+                        task={task}
+                        onToggle={toggleStatus}
+                        onDelete={deleteTask}
+                        draggable
+                        onDragStart={() => setDragTaskId(task.id)}
+                      />
+                    ))}
+                    {!groupedTasks[statusKey].length && <p className="empty">Пусто</p>}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+    </>
+  );
+}
+
+function ProtectedRoute({ token, children }) {
+  if (!token) return <Navigate to="/login" replace />;
+  return children;
+}
+
+export default function App() {
+  const [token, setToken] = useState(localStorage.getItem(STORAGE_KEY) || "");
+
+  function handleAuth(nextToken) {
+    localStorage.setItem(STORAGE_KEY, nextToken);
+    setToken(nextToken);
+  }
+
+  function handleLogout() {
+    localStorage.removeItem(STORAGE_KEY);
+    setToken("");
+  }
+
+  return (
+    <Routes>
+      <Route path="/" element={<Navigate to={token ? "/app" : "/login"} replace />} />
+      <Route path="/login" element={token ? <Navigate to="/app" replace /> : <LoginPage onAuth={handleAuth} />} />
+      <Route
+        path="/register"
+        element={token ? <Navigate to="/app" replace /> : <RegisterPage onAuth={handleAuth} />}
+      />
+      <Route
+        path="/app"
+        element={
+          <ProtectedRoute token={token}>
+            <TasksPage token={token} onLogout={handleLogout} />
+          </ProtectedRoute>
+        }
+      />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
