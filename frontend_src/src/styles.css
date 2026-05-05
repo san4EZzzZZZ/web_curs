@@ -260,6 +260,11 @@ a {
   letter-spacing: -0.02em;
 }
 
+.auth-title {
+  font-size: 22px !important;
+  text-align: center;
+}
+
 .eyebrow {
   margin: 0;
   font-weight: 700;
