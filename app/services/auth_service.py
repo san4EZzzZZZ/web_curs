@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.user import User
-from app.schemas.auth import TokenResponse, UserCreate, UserLogin, UserRead
+from app.schemas.auth import EmailCheckResponse, TokenResponse, UserCreate, UserLogin, UserRead
 
 
 class AuthService:
@@ -25,6 +25,10 @@ class AuthService:
         await self.session.refresh(user)
 
         return TokenResponse(access_token=create_access_token(user.id), user=UserRead.model_validate(user))
+
+    async def check_email(self, email: str) -> EmailCheckResponse:
+        existing = await self.session.execute(select(User).where(User.email == email))
+        return EmailCheckResponse(exists=existing.scalar_one_or_none() is not None)
 
     async def login(self, payload: UserLogin) -> TokenResponse:
         result = await self.session.execute(select(User).where(User.email == payload.email))

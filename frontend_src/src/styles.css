@@ -276,6 +276,12 @@ a {
   color: var(--muted);
 }
 
+.auth-subtitle {
+  text-align: center;
+  margin-top: 16px;
+  margin-bottom: 20px;
+}
+
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -312,6 +318,55 @@ select {
   border-radius: 12px;
   padding: 11px 12px;
   font-size: 0.96rem;
+}
+
+.icon-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 0 14px;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.icon-input:focus-within {
+  border-color: #000;
+  box-shadow: 0 0 0 1px #000;
+}
+
+.icon-input-mark {
+  color: var(--muted);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.icon-input-control {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  padding: 12px 0;
+  outline: none;
+  box-shadow: none;
+}
+
+.icon-input-control:focus,
+.icon-input-control:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.icon-input-control::placeholder {
+  color: var(--muted);
+}
+
+.icon-input-disabled {
+  background: color-mix(in srgb, var(--surface) 70%, #cfd5e2 30%);
+}
+
+.icon-input-disabled .icon-input-control {
+  color: var(--muted);
 }
 
 textarea {
@@ -357,6 +412,12 @@ textarea {
   color: #fff;
 }
 
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
 .btn-ghost {
   background: #fff;
   color: var(--ink);
@@ -377,6 +438,21 @@ textarea {
 .hint {
   margin-bottom: 0;
   color: var(--muted);
+}
+
+.consent-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.consent-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--accent);
 }
 
 .error {

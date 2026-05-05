@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import get_db_session
-from app.schemas.auth import TokenResponse, UserCreate, UserLogin
+from app.schemas.auth import EmailCheckRequest, EmailCheckResponse, TokenResponse, UserCreate, UserLogin
 from app.services.auth_service import AuthService
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -24,3 +24,12 @@ async def login(
 ) -> TokenResponse:
     service = AuthService(session)
     return await service.login(payload)
+
+
+@router.post("/check-email", response_model=EmailCheckResponse)
+async def check_email(
+    payload: EmailCheckRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> EmailCheckResponse:
+    service = AuthService(session)
+    return await service.check_email(str(payload.email))

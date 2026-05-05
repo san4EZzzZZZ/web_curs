@@ -48,7 +48,7 @@ function mapPriority(priority) {
 }
 
 function formatApiError(detail) {
-  if (!detail) return "Unknown error";
+  if (!detail) return "Произошла ошибка";
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
     return detail
@@ -110,7 +110,7 @@ function AuthLayout({ title, subtitle, children }) {
 
         <section className="panel auth-box">
           <h1 className="auth-title">{title}</h1>
-          <p className="subtitle">{subtitle}</p>
+          <p className="subtitle auth-subtitle">{subtitle}</p>
           {children}
 
           <div className="auth-divider"><span>или</span></div>
@@ -153,7 +153,21 @@ function LoginPage({ onAuth }) {
         setError("Введите email");
         return;
       }
-      setStep("password");
+      try {
+        const check = await request("/auth/check-email", {
+          method: "POST",
+          body: JSON.stringify({ email }),
+        });
+        if (check?.exists === true) {
+          setStep("password");
+        } else if (check?.exists === false) {
+          navigate(`/register?email=${encodeURIComponent(email)}`);
+        } else {
+          setError("Не удалось проверить аккаунт. Попробуйте еще раз.");
+        }
+      } catch (err) {
+        setError(err.message || "Не удалось проверить аккаунт. Попробуйте еще раз.");
+      }
       return;
     }
 
@@ -174,22 +188,25 @@ function LoginPage({ onAuth }) {
       {step === "email" ? (
         <AuthLayout
           title="Введите адрес электронной почты"
-          subtitle="Вы перейдете на экран входа или регистрации."
+          subtitle="Вы будете перенаправлены на экран входа, если у вас уже есть аккаунт, или на экран регистрации, если вы новый пользователь."
         >
           <form className="task-form" onSubmit={submit}>
-            <input
-              type="email"
-              placeholder="Адрес электронной почты"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
+            <label className="icon-input" aria-label="Адрес электронной почты">
+              <span className="icon-input-mark" aria-hidden="true">✉</span>
+              <input
+                className="icon-input-control"
+                type="email"
+                placeholder="Адрес электронной почты"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </label>
             <button type="submit" className="btn btn-primary" disabled={!email.trim()}>
               Продолжить
             </button>
           </form>
           {error && <p className="error">{error}</p>}
-          <p className="hint">Нет аккаунта? <Link to={`/register?email=${encodeURIComponent(email)}`}>Регистрация</Link></p>
         </AuthLayout>
       ) : (
         <main className="auth-shell auth-shell-password">
@@ -210,7 +227,10 @@ function LoginPage({ onAuth }) {
               <p className="subtitle">Введите пароль для входа в аккаунт.</p>
 
               <form className="task-form" onSubmit={submit}>
-                <input type="email" value={email} disabled />
+                <label className="icon-input icon-input-disabled" aria-label="Адрес электронной почты">
+                  <span className="icon-input-mark" aria-hidden="true">✉</span>
+                  <input className="icon-input-control" type="email" value={email} disabled />
+                </label>
                 <div className="password-row">
                   <input
                     type={showPassword ? "text" : "password"}
@@ -248,8 +268,10 @@ function RegisterPage({ onAuth }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [email, setEmail] = useState(searchParams.get("email") || "");
+  const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [consent, setConsent] = useState(true);
   const [error, setError] = useState("");
 
   async function submit(event) {
@@ -274,17 +296,40 @@ function RegisterPage({ onAuth }) {
   }
 
   return (
-    <AuthLayout title="Регистрация" subtitle="Создай аккаунт и сразу начни работу с задачами.">
+    <AuthLayout title="Добро пожаловать!" subtitle="Заполните простую форму и откройте все возможности приложения.">
       <form className="task-form" onSubmit={submit}>
-        <input type="email" placeholder="Адрес электронной почты" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <input
-          type="password"
-          placeholder="Пароль (минимум 8 символов)"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          minLength={8}
-          required
-        />
+        <label className="icon-input icon-input-disabled" aria-label="Адрес электронной почты">
+          <span className="icon-input-mark" aria-hidden="true">✉</span>
+          <input
+            className="icon-input-control"
+            type="email"
+            placeholder="Адрес электронной почты"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </label>
+        <label className="icon-input" aria-label="Полное имя">
+          <span className="icon-input-mark" aria-hidden="true">◉</span>
+          <input
+            className="icon-input-control"
+            type="text"
+            placeholder="Полное имя*"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            required
+          />
+        </label>
+        <div className="password-row">
+          <input
+            type="password"
+            placeholder="Пароль*"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            minLength={8}
+            required
+          />
+        </div>
         <input
           type="password"
           placeholder="Повтори пароль"
@@ -293,10 +338,19 @@ function RegisterPage({ onAuth }) {
           minLength={8}
           required
         />
-        <button type="submit" className="btn btn-accent">Зарегистрироваться</button>
+        <label className="consent-row">
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+          <span>Я соглашаюсь получать информационные и рекламные сообщения.</span>
+        </label>
+        <button
+          type="submit"
+          className="btn btn-accent"
+          disabled={!email.trim() || !fullName.trim() || !password.trim() || !confirmPassword.trim() || !consent}
+        >
+          Создать аккаунт
+        </button>
       </form>
       {error && <p className="error">{error}</p>}
-      <p className="hint">Уже есть аккаунт? <Link to="/login">Вход</Link></p>
     </AuthLayout>
   );
 }
