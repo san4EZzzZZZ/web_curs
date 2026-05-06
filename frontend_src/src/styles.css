@@ -111,6 +111,13 @@ a {
   box-shadow: 0 8px 18px rgba(255, 111, 60, 0.35);
 }
 
+.auth-logo-check {
+  width: 36px;
+  height: 36px;
+  color: #fff;
+  display: block;
+}
+
 .auth-box {
   width: 100%;
   padding: 28px;

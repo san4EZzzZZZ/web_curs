@@ -31,7 +31,16 @@ function FloatingBrand() {
   return (
     <div className="auth-brand">
       <div className="auth-logo" aria-label="Ticklt logo">
-        ✓
+        <svg className="auth-logo-check" viewBox="0 0 64 64" role="img" aria-hidden="true">
+          <path
+            d="M18 33l9 9 19-19"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       </div>
       <p>Ticklt</p>
     </div>
