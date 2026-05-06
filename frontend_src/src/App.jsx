@@ -75,25 +75,46 @@ function removeCyrillic(value) {
 }
 
 function formatApiError(detail) {
+  function translateMessage(message) {
+    const text = String(message || "");
+    const lower = text.toLowerCase();
+
+    if (lower.includes("invalid email or password")) return "Неверный пароль";
+    if (lower.includes("user with this email already exists")) return "Пользователь с таким email уже существует";
+    if (lower.includes("internal server error")) return "Внутренняя ошибка сервера";
+    if (lower.includes("unknown error")) return "Произошла ошибка";
+    if (lower.includes("string should have at least")) return "Слишком короткое значение";
+    if (lower.includes("value is not a valid email address")) return "Неверный формат email";
+
+    return text;
+  }
+
   if (!detail) return "Произошла ошибка";
-  if (typeof detail === "string") return detail;
+  if (typeof detail === "string") return translateMessage(detail);
   if (Array.isArray(detail)) {
     return detail
       .map((item) => {
         if (typeof item === "string") return item;
         if (item && typeof item === "object") {
           const location = Array.isArray(item.loc) ? item.loc.join(" -> ") : "field";
-          return `${location}: ${item.msg || "invalid value"}`;
+          const fieldMap = {
+            email: "email",
+            password: "пароль",
+            body: "данные",
+          };
+          const rawField = Array.isArray(item.loc) ? item.loc[item.loc.length - 1] : "field";
+          const field = fieldMap[rawField] || rawField;
+          return `${field}: ${translateMessage(item.msg || "Некорректное значение")}`;
         }
-        return "validation error";
+        return "Ошибка валидации";
       })
       .join("; ");
   }
   if (typeof detail === "object") {
-    if (detail.message) return detail.message;
+    if (detail.message) return translateMessage(detail.message);
     return JSON.stringify(detail);
   }
-  return String(detail);
+  return translateMessage(String(detail));
 }
 
 async function request(path, options = {}) {
@@ -291,7 +312,16 @@ function LoginPage({ onAuth }) {
         <main className="auth-shell auth-shell-password">
           <div className="password-back-wrap">
             <button type="button" className="password-back" onClick={() => setStep("email")} aria-label="Назад">
-              ←
+              <svg className="back-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                <path
+                  d="M15 5l-7 7 7 7"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </button>
           </div>
 
@@ -305,7 +335,7 @@ function LoginPage({ onAuth }) {
                   <span className="icon-input-mark" aria-hidden="true">✉</span>
                   <input className="icon-input-control" type="email" value={email} disabled />
                 </label>
-                <div className="password-row icon-input" aria-label="Пароль">
+                <div className={`password-row icon-input ${error ? "icon-input-error" : ""}`} aria-label="Пароль">
                   <span className="icon-input-mark" aria-hidden="true">
                     <svg className="field-lock-icon" viewBox="0 0 24 24" role="img">
                       <path
@@ -376,12 +406,11 @@ function LoginPage({ onAuth }) {
                     )}
                   </button>
                 </div>
+                {error && <p className="error auth-error">{error}</p>}
                 <button type="submit" className="btn btn-primary btn-continue" disabled={!password.trim()}>
                   Войти
                 </button>
               </form>
-
-              {error && <p className="error">{error}</p>}
               <p className="forgot-link">Забыли пароль?</p>
             </section>
           </div>

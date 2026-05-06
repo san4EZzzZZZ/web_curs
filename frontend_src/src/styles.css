@@ -130,15 +130,32 @@ a {
 }
 
 .password-back {
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--line);
+  width: 46px;
+  height: 46px;
+  border: 1px solid #cfc4b2;
   background: #fff;
   color: var(--ink);
-  border-radius: 12px;
+  border-radius: 14px;
   cursor: pointer;
-  font-size: 1.4rem;
-  line-height: 1;
+  display: grid;
+  place-items: center;
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.password-back:hover {
+  transform: translateY(-1px);
+  border-color: #bba98e;
+}
+
+.password-back:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(16, 87, 255, 0.2);
+}
+
+.back-icon {
+  width: 20px;
+  height: 20px;
+  display: block;
 }
 
 .password-row {
@@ -547,6 +564,17 @@ textarea {
 .error {
   color: var(--danger);
   font-weight: 700;
+}
+
+.icon-input-error {
+  border-color: #ff3b57 !important;
+  box-shadow: 0 0 0 1px rgba(255, 59, 87, 0.35);
+}
+
+.auth-error {
+  margin-top: -8px;
+  color: #ff3b57;
+  font-size: 0.70rem;
 }
 
 .list-head {
