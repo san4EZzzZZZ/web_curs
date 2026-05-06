@@ -79,6 +79,11 @@ function mapPriority(priority) {
   return "High";
 }
 
+function formatTodayLabel() {
+  const weekday = new Date().toLocaleDateString("ru-RU", { weekday: "short" }).replace(".", "");
+  return `Сегодня, ${weekday}`;
+}
+
 function removeCyrillic(value) {
   return String(value || "").replace(/[А-Яа-яЁё]/g, "");
 }
@@ -190,24 +195,24 @@ function AuthLayout({ title, subtitle, children, showSocial = true, showBack = f
               <div className="auth-divider"><span>или</span></div>
 
               <div className="social-grid">
-                <button type="button" className="btn btn-continue social-btn">
+                <div className="btn btn-continue social-btn social-btn-disabled" role="img" aria-label="Mail.ru недоступно">
                   <span className="social-icon mail" aria-hidden="true">
                     <img src={mailruLogo} alt="" />
                   </span>
                   <span>Продолжить с Mail.ru</span>
-                </button>
-                <button type="button" className="btn btn-continue social-btn">
+                </div>
+                <div className="btn btn-continue social-btn social-btn-disabled" role="img" aria-label="Яндекс недоступно">
                   <span className="social-icon yandex" aria-hidden="true">
                     <img src={yandexLogo} alt="" />
                   </span>
                   <span>Продолжить с Яндекс</span>
-                </button>
-                <button type="button" className="btn btn-continue social-btn">
+                </div>
+                <div className="btn btn-continue social-btn social-btn-disabled" role="img" aria-label="VK недоступно">
                   <span className="social-icon vk" aria-hidden="true">
                     <img src={vkLogo} alt="" />
                   </span>
                   <span>Продолжить с VK</span>
-                </button>
+                </div>
               </div>
             </>
           )}
@@ -863,6 +868,7 @@ function TasksPage({ token, onLogout }) {
   const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState("list");
   const [dragTaskId, setDragTaskId] = useState(null);
+  const [quickTitle, setQuickTitle] = useState("");
 
   const filteredTasks = useMemo(() => {
     if (filterStatus === "all") return tasks;
@@ -926,6 +932,29 @@ function TasksPage({ token, onLogout }) {
     }
   }
 
+  async function createQuickTask(event) {
+    event.preventDefault();
+    setError("");
+    const title = quickTitle.trim();
+    if (!title) return;
+    try {
+      await authRequest("/tasks", token, {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          description: null,
+          status: "todo",
+          priority: "medium",
+          due_date: null,
+        }),
+      });
+      setQuickTitle("");
+      await loadTasks();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function updateTaskStatus(task, status) {
     try {
       await authRequest(`/tasks/${task.id}`, token, {
@@ -960,108 +989,116 @@ function TasksPage({ token, onLogout }) {
     await updateTaskStatus(task, targetStatus);
   }
 
+  const timeSlots = Array.from({ length: 48 }, (_, i) => {
+    const hour = String(Math.floor(i / 2)).padStart(2, "0");
+    const minute = i % 2 === 0 ? "00" : "30";
+    return `${hour}:${minute}`;
+  });
+
   return (
-    <main className="app-shell">
-        <section className="hero panel">
-          <h1>Мои задачи</h1>
-          <p className="subtitle">Список и Kanban-доска в одном интерфейсе.</p>
-          <button className="btn btn-ghost" onClick={onLogout}>Выйти</button>
-        </section>
+    <main className="workspace">
+      <aside className="left-rail">
+        <button className="rail-btn">＋</button>
+        <button className="rail-btn rail-btn-active">✓</button>
+        <button className="rail-btn">◫</button>
+        <button className="rail-btn">👤</button>
+        <button className="rail-btn">🔎</button>
+        <button className="rail-btn rail-avatar">🙂</button>
+      </aside>
 
-        <section className="panel create-panel">
-          <h2>Новая задача</h2>
-          <form className="task-form" onSubmit={createTask}>
-            <input
-              type="text"
-              placeholder="Название"
-              value={form.title}
-              onChange={(event) => updateFormField("title", event.target.value)}
-              required
-              maxLength={255}
-            />
-            <textarea
-              placeholder="Описание"
-              value={form.description}
-              onChange={(event) => updateFormField("description", event.target.value)}
-            />
-            <div className="grid-3">
-              <select value={form.status} onChange={(event) => updateFormField("status", event.target.value)}>
-                <option value="todo">To Do</option>
-                <option value="in_progress">In Progress</option>
-                <option value="done">Done</option>
-              </select>
-              <select value={form.priority} onChange={(event) => updateFormField("priority", event.target.value)}>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </select>
-              <input
-                type="datetime-local"
-                value={form.due_date}
-                onChange={(event) => updateFormField("due_date", event.target.value)}
-              />
-            </div>
-            <button type="submit" className="btn btn-accent">Создать задачу</button>
-          </form>
-        </section>
-
-        <section className="panel list-panel">
-          <div className="list-head">
-            <h2>Мои задачи</h2>
-            <div className="controls">
-              <button className="btn btn-ghost" onClick={() => setViewMode("list")}>Список</button>
-              <button className="btn btn-ghost" onClick={() => setViewMode("kanban")}>Kanban</button>
-              <select value={filterStatus} onChange={(event) => setFilterStatus(event.target.value)}>
-                <option value="all">Все статусы</option>
-                <option value="todo">To Do</option>
-                <option value="in_progress">In Progress</option>
-                <option value="done">Done</option>
-              </select>
-              <button type="button" className="btn btn-ghost" onClick={loadTasks}>
-                {loading ? "Загрузка..." : "Обновить"}
-              </button>
-            </div>
+      <section className="board">
+        <header className="board-head">
+          <div className="board-title-wrap">
+            <span className="menu-icon">☰</span>
+            <h1>{formatTodayLabel()}</h1>
           </div>
-          {error && <p className="error">{error}</p>}
+          <div className="board-tools">
+            <button className="tool-btn" onClick={loadTasks}>{loading ? "⟳" : "↻"}</button>
+            <button className="tool-btn" onClick={onLogout}>⎋</button>
+          </div>
+        </header>
 
-          {viewMode === "list" && (
-            <div className="task-list">
-              {!filteredTasks.length && <p className="empty">Список задач пуст.</p>}
-              {filteredTasks.map((task) => (
-                <TaskCard key={task.id} task={task} onToggle={toggleStatus} onDelete={deleteTask} />
-              ))}
-            </div>
-          )}
+        <form className="quick-add" onSubmit={createQuickTask}>
+          <span>＋</span>
+          <input
+            type="text"
+            placeholder="Добавить задачу"
+            value={quickTitle}
+            onChange={(event) => setQuickTitle(event.target.value)}
+            maxLength={255}
+          />
+        </form>
 
-          {viewMode === "kanban" && (
-            <div className="kanban-grid">
-              {kanbanStatuses.map((statusKey) => (
-                <section
-                  key={statusKey}
-                  className="kanban-column"
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={() => onDropStatus(statusKey)}
-                >
-                  <h3>{mapStatus(statusKey)}</h3>
-                  <div className="kanban-cards">
-                    {groupedTasks[statusKey].map((task) => (
-                      <TaskCard
-                        key={task.id}
-                        task={task}
-                        onToggle={toggleStatus}
-                        onDelete={deleteTask}
-                        draggable
-                        onDragStart={() => setDragTaskId(task.id)}
-                      />
-                    ))}
-                    {!groupedTasks[statusKey].length && <p className="empty">Пусто</p>}
-                  </div>
-                </section>
-              ))}
+        {error && <p className="error auth-error">{error}</p>}
+
+        {!tasks.length ? (
+          <section className="empty-main">
+            <div className="empty-blob">📅</div>
+            <h3>Здесь пока пусто</h3>
+            <p>Создайте задачу, заполнив поле сверху.</p>
+          </section>
+        ) : (
+          <section className="panel list-panel board-list">
+            <div className="list-head">
+              <h2>Мои задачи</h2>
+              <div className="controls">
+                <button className="btn btn-ghost" onClick={() => setViewMode("list")}>Список</button>
+                <button className="btn btn-ghost" onClick={() => setViewMode("kanban")}>Kanban</button>
+                <select value={filterStatus} onChange={(event) => setFilterStatus(event.target.value)}>
+                  <option value="all">Все статусы</option>
+                  <option value="todo">To Do</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="done">Done</option>
+                </select>
+              </div>
             </div>
-          )}
-        </section>
-      </main>
+
+            {viewMode === "list" && (
+              <div className="task-list">
+                {!filteredTasks.length && <p className="empty">Список задач пуст.</p>}
+                {filteredTasks.map((task) => (
+                  <TaskCard key={task.id} task={task} onToggle={toggleStatus} onDelete={deleteTask} />
+                ))}
+              </div>
+            )}
+
+            {viewMode === "kanban" && (
+              <div className="kanban-grid">
+                {kanbanStatuses.map((statusKey) => (
+                  <section
+                    key={statusKey}
+                    className="kanban-column"
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={() => onDropStatus(statusKey)}
+                  >
+                    <h3>{mapStatus(statusKey)}</h3>
+                    <div className="kanban-cards">
+                      {groupedTasks[statusKey].map((task) => (
+                        <TaskCard
+                          key={task.id}
+                          task={task}
+                          onToggle={toggleStatus}
+                          onDelete={deleteTask}
+                          draggable
+                          onDragStart={() => setDragTaskId(task.id)}
+                        />
+                      ))}
+                      {!groupedTasks[statusKey].length && <p className="empty">Пусто</p>}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+      </section>
+
+      <aside className="time-rail">
+        {timeSlots.map((slot) => (
+          <div key={slot} className="time-row">{slot.endsWith(":00") ? slot : ""}</div>
+        ))}
+      </aside>
+    </main>
   );
 }
 
