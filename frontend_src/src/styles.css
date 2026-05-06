@@ -914,6 +914,26 @@ textarea {
   overflow-x: hidden;
 }
 
+.now-line {
+  position: absolute;
+  left: 72px;
+  right: 0;
+  border-top: 2px solid #ff5a21;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.now-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #ff5a21;
+  transform: translate(-50%, -50%);
+}
+
 .time-resizer {
   position: absolute;
   left: 0;

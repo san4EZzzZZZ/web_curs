@@ -873,6 +873,8 @@ function TasksPage({ token, onLogout }) {
   const resizeStartXRef = useRef(0);
   const resizeStartWidthRef = useRef(300);
   const [isResizingTimeRail, setIsResizingTimeRail] = useState(false);
+  const [nowLineTop, setNowLineTop] = useState(0);
+  const timeRailRef = useRef(null);
 
   const filteredTasks = useMemo(() => {
     if (filterStatus === "all") return tasks;
@@ -1023,6 +1025,25 @@ function TasksPage({ token, onLogout }) {
     };
   }, [isResizingTimeRail]);
 
+  useEffect(() => {
+    function updateNow() {
+      const now = new Date();
+      const minutes = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+      const rail = timeRailRef.current;
+      const firstRow = rail?.querySelector(".time-grid-row");
+      if (!firstRow) return;
+
+      const halfHourPx = firstRow.getBoundingClientRect().height;
+      const minutePx = halfHourPx / 30;
+      const rowTop = firstRow.offsetTop;
+      setNowLineTop(rowTop + minutes * minutePx);
+    }
+
+    updateNow();
+    const intervalId = setInterval(updateNow, 1000);
+    return () => clearInterval(intervalId);
+  }, []);
+
   return (
     <main className="workspace" style={{ gridTemplateColumns: `56px minmax(360px, 1fr) ${timeRailWidth}px` }}>
       <aside className="left-rail">
@@ -1121,7 +1142,7 @@ function TasksPage({ token, onLogout }) {
         )}
       </section>
 
-      <aside className="time-rail">
+      <aside className="time-rail" ref={timeRailRef}>
         <button
           type="button"
           className="time-resizer"
@@ -1132,6 +1153,9 @@ function TasksPage({ token, onLogout }) {
             setIsResizingTimeRail(true);
           }}
         />
+        <div className="now-line" style={{ top: `${nowLineTop}px` }}>
+          <span className="now-dot" />
+        </div>
         {timeSlots.map((slot) => {
           const isHour = slot.endsWith(":00");
           return (
