@@ -118,24 +118,15 @@ a {
 
 .password-panel {
   width: min(640px, 100%);
-  margin-top: 56px;
+  margin-top: 84px;
   animation: passwordPanelIn 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.password-panel h1 {
-  text-align: center;
-  margin-bottom: 10px;
-}
-
-.password-panel .subtitle {
-  text-align: center;
-  margin-bottom: 24px;
-}
-
 .password-back-wrap {
-  width: min(640px, 100%);
-  display: flex;
-  justify-content: flex-start;
+  position: fixed;
+  top: 54px;
+  left: 24px;
+  z-index: 6;
 }
 
 .password-back {
@@ -168,6 +159,12 @@ a {
   color: var(--muted);
   font-weight: 700;
   cursor: pointer;
+}
+
+.eye-icon {
+  width: 22px;
+  height: 22px;
+  display: block;
 }
 
 .forgot-link {
@@ -221,7 +218,7 @@ a {
   gap: 10px;
 }
 
-.social-btn {
+.btn.social-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -229,10 +226,7 @@ a {
   border: 1px solid var(--line);
   background: #fff;
   color: var(--ink);
-  border-radius: 12px;
-  padding: 12px;
-  font-size: 1rem;
-  font-weight: 700;
+  border-radius: 8px;
   cursor: pointer;
   transition: border-color 120ms ease, transform 120ms ease;
 }
@@ -389,6 +383,12 @@ select {
   color: var(--muted);
   font-size: 1.1rem;
   line-height: 1;
+}
+
+.field-lock-icon {
+  width: 18px;
+  height: 18px;
+  display: block;
 }
 
 .icon-input-control {

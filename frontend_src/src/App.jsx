@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import "./styles.css";
 import mailruLogo from "./assets/mailru.svg";
@@ -17,6 +17,26 @@ const initialTaskForm = {
 };
 
 const kanbanStatuses = ["todo", "in_progress", "done"];
+
+function BackgroundShapes() {
+  return (
+    <>
+      <div className="bg-shape bg-shape-a" />
+      <div className="bg-shape bg-shape-b" />
+    </>
+  );
+}
+
+function FloatingBrand() {
+  return (
+    <div className="auth-brand">
+      <div className="auth-logo" aria-label="Ticklt logo">
+        ✓
+      </div>
+      <p>Ticklt</p>
+    </div>
+  );
+}
 
 function normalizeDueDate(value) {
   if (!value) return null;
@@ -48,6 +68,10 @@ function mapPriority(priority) {
   if (priority === "low") return "Low";
   if (priority === "medium") return "Medium";
   return "High";
+}
+
+function removeCyrillic(value) {
+  return String(value || "").replace(/[А-Яа-яЁё]/g, "");
 }
 
 function formatApiError(detail) {
@@ -102,17 +126,7 @@ async function authRequest(path, token, options = {}) {
 function AuthLayout({ title, subtitle, children }) {
   return (
     <main className="auth-shell">
-      <div className="bg-shape bg-shape-a" />
-      <div className="bg-shape bg-shape-b" />
-
       <div className="auth-frame">
-        <div className="auth-brand">
-          <div className="auth-logo" aria-label="Ticklt logo">
-            ✓
-          </div>
-          <p>Ticklt</p>
-        </div>
-
         <section className="panel auth-box">
           <h1 className="auth-title">{title}</h1>
           <p className="subtitle auth-subtitle">{subtitle}</p>
@@ -121,19 +135,19 @@ function AuthLayout({ title, subtitle, children }) {
           <div className="auth-divider"><span>или</span></div>
 
           <div className="social-grid">
-            <button type="button" className="social-btn">
+            <button type="button" className="btn btn-continue social-btn">
               <span className="social-icon mail" aria-hidden="true">
                 <img src={mailruLogo} alt="" />
               </span>
               <span>Продолжить с Mail.ru</span>
             </button>
-            <button type="button" className="social-btn">
+            <button type="button" className="btn btn-continue social-btn">
               <span className="social-icon yandex" aria-hidden="true">
                 <img src={yandexLogo} alt="" />
               </span>
               <span>Продолжить с Яндекс</span>
             </button>
-            <button type="button" className="social-btn">
+            <button type="button" className="btn btn-continue social-btn">
               <span className="social-icon vk" aria-hidden="true">
                 <img src={vkLogo} alt="" />
               </span>
@@ -282,28 +296,43 @@ function LoginPage({ onAuth }) {
           </div>
 
           <div className="auth-frame password-frame">
-            <div className="auth-brand">
-              <div className="auth-logo" aria-label="Ticklt logo">
-                ✓
-              </div>
-              <p>Ticklt</p>
-            </div>
-
             <section className="panel auth-box password-panel">
-              <h1>С возвращением!</h1>
-              <p className="subtitle">Введите пароль для входа в аккаунт.</p>
+              <h1 className="auth-title">С возвращением!</h1>
+              <p className="subtitle auth-subtitle">Введите пароль для входа в аккаунт.</p>
 
               <form className="task-form" onSubmit={submit}>
                 <label className="icon-input icon-input-disabled" aria-label="Адрес электронной почты">
                   <span className="icon-input-mark" aria-hidden="true">✉</span>
                   <input className="icon-input-control" type="email" value={email} disabled />
                 </label>
-                <div className="password-row">
+                <div className="password-row icon-input" aria-label="Пароль">
+                  <span className="icon-input-mark" aria-hidden="true">
+                    <svg className="field-lock-icon" viewBox="0 0 24 24" role="img">
+                      <path
+                        d="M8 10V8a4 4 0 1 1 8 0v2"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      />
+                      <rect
+                        x="6"
+                        y="10"
+                        width="12"
+                        height="10"
+                        rx="2"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      />
+                    </svg>
+                  </span>
                   <input
+                    className="icon-input-control"
                     type={showPassword ? "text" : "password"}
                     placeholder="Пароль*"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => setPassword(removeCyrillic(e.target.value))}
                     minLength={8}
                     required
                   />
@@ -313,10 +342,41 @@ function LoginPage({ onAuth }) {
                     onClick={() => setShowPassword((value) => !value)}
                     aria-label="Показать или скрыть пароль"
                   >
-                    {showPassword ? "Скрыть" : "Показать"}
+                    {showPassword ? (
+                      <svg className="eye-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                        <path
+                          d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                      </svg>
+                    ) : (
+                      <svg className="eye-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                        <path
+                          d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                        <path
+                          d="M4 4l16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    )}
                   </button>
                 </div>
-                <button type="submit" className="btn btn-primary" disabled={!password.trim()}>
+                <button type="submit" className="btn btn-primary btn-continue" disabled={!password.trim()}>
                   Войти
                 </button>
               </form>
@@ -402,7 +462,7 @@ function RegisterPage({ onAuth }) {
             type="password"
             placeholder="Пароль*"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => setPassword(removeCyrillic(e.target.value))}
             minLength={8}
             required
           />
@@ -411,7 +471,7 @@ function RegisterPage({ onAuth }) {
           type="password"
           placeholder="Повтори пароль"
           value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.target.value)}
+          onChange={(e) => setConfirmPassword(removeCyrillic(e.target.value))}
           minLength={8}
           required
         />
@@ -562,10 +622,7 @@ function TasksPage({ token, onLogout }) {
   }
 
   return (
-    <>
-      <div className="bg-shape bg-shape-a" />
-      <div className="bg-shape bg-shape-b" />
-      <main className="app-shell">
+    <main className="app-shell">
         <section className="hero panel">
           <h1>Мои задачи</h1>
           <p className="subtitle">Список и Kanban-доска в одном интерфейсе.</p>
@@ -666,7 +723,6 @@ function TasksPage({ token, onLogout }) {
           )}
         </section>
       </main>
-    </>
   );
 }
 
@@ -677,6 +733,8 @@ function ProtectedRoute({ token, children }) {
 
 export default function App() {
   const [token, setToken] = useState(localStorage.getItem(STORAGE_KEY) || "");
+  const location = useLocation();
+  const showFloatingBrand = !location.pathname.startsWith("/app");
 
   function handleAuth(nextToken) {
     localStorage.setItem(STORAGE_KEY, nextToken);
@@ -689,24 +747,28 @@ export default function App() {
   }
 
   return (
-    <Routes>
-      <Route path="/" element={<Navigate to={token ? "/app" : "/login"} replace />} />
-      <Route path="/login" element={token ? <Navigate to="/app" replace /> : <LoginPage onAuth={handleAuth} />} />
-      <Route
-        path="/register"
-        element={token ? <Navigate to="/app" replace /> : <RegisterPage onAuth={handleAuth} />}
-      />
-      <Route
-        path="/app"
-        element={
-          <ProtectedRoute token={token}>
-            <TasksPage token={token} onLogout={handleLogout} />
-          </ProtectedRoute>
-        }
-      />
-      <Route path="/offer" element={<OfferPage />} />
-      <Route path="/privacy" element={<PrivacyPage />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <>
+      <BackgroundShapes />
+      {showFloatingBrand && <FloatingBrand />}
+      <Routes>
+        <Route path="/" element={<Navigate to={token ? "/app" : "/login"} replace />} />
+        <Route path="/login" element={token ? <Navigate to="/app" replace /> : <LoginPage onAuth={handleAuth} />} />
+        <Route
+          path="/register"
+          element={token ? <Navigate to="/app" replace /> : <RegisterPage onAuth={handleAuth} />}
+        />
+        <Route
+          path="/app"
+          element={
+            <ProtectedRoute token={token}>
+              <TasksPage token={token} onLogout={handleLogout} />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="/offer" element={<OfferPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
   );
 }
