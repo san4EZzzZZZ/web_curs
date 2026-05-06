@@ -873,6 +873,8 @@ function TasksPage({ token, onLogout }) {
   const [modalTitle, setModalTitle] = useState("");
   const [modalDescription, setModalDescription] = useState("");
   const [timeRailWidth, setTimeRailWidth] = useState(300);
+  const [isTimeRailOpen, setIsTimeRailOpen] = useState(true);
+  const [isNavOpen, setIsNavOpen] = useState(false);
   const resizeStartXRef = useRef(0);
   const resizeStartWidthRef = useRef(300);
   const [isResizingTimeRail, setIsResizingTimeRail] = useState(false);
@@ -1072,7 +1074,10 @@ function TasksPage({ token, onLogout }) {
   }, []);
 
   return (
-    <main className="workspace" style={{ gridTemplateColumns: `56px minmax(360px, 1fr) ${timeRailWidth}px` }}>
+    <main
+      className={`workspace ${isTimeRailOpen ? "" : "workspace-time-collapsed"}`}
+      style={{ gridTemplateColumns: `56px ${isNavOpen ? 320 : 0}px minmax(360px, 1fr) ${isTimeRailOpen ? timeRailWidth : 0}px` }}
+    >
       <aside className="left-rail">
         <button className="rail-btn" aria-label="Добавить" onClick={() => setShowCreateModal(true)}>
           <svg className="rail-plus-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
@@ -1080,22 +1085,169 @@ function TasksPage({ token, onLogout }) {
             <path d="M12 8v8M8 12h8" className="rail-plus-mark" fill="none" strokeWidth="2" strokeLinecap="round" />
           </svg>
         </button>
-        <button className="rail-btn rail-btn-active">✓</button>
-        <button className="rail-btn">◫</button>
-        <button className="rail-btn">👤</button>
-        <button className="rail-btn">🔎</button>
-        <button className="rail-btn rail-avatar">🙂</button>
+        <button className="rail-btn rail-btn-active" aria-label="Задачи">
+          <svg className="rail-check-icon" viewBox="0 0 64 64" role="img" aria-hidden="true">
+            <path
+              d="M18 33l9 9 19-19"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+        <button className="rail-btn" aria-label="Календарь">
+          <svg className="rail-calendar-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+            <rect x="4" y="6.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+            <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
+            <path d="M8 4v4M16 4v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </button>
+        <button className="rail-btn" aria-label="Разделы">
+          <svg className="rail-columns-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="2.5" fill="currentColor" />
+            <rect x="7.5" y="7.5" width="3" height="9" rx="0.8" fill="#f3ecdf" />
+            <rect x="13.5" y="7.5" width="3" height="6.2" rx="0.8" fill="#f3ecdf" />
+          </svg>
+        </button>
+        <button className="rail-btn" aria-label="Профиль">
+          <svg className="rail-user-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+            <circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="2" />
+            <path
+              d="M5 19c.7-3 3.1-4.8 7-4.8s6.3 1.8 7 4.8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+        <button className="rail-btn rail-avatar" aria-label="Поиск">
+          <svg className="rail-search-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+            <circle cx="11" cy="11" r="5.7" fill="none" stroke="currentColor" strokeWidth="2" />
+            <path d="M16 16l4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </button>
+      </aside>
+
+      <aside className={`side-nav ${isNavOpen ? "side-nav-open" : ""}`}>
+          <div className="side-nav-head">
+            <button className="side-nav-arrow" type="button" aria-label="Назад">‹</button>
+            <h3>Май 2026</h3>
+            <button className="side-nav-arrow" type="button" aria-label="Вперед">›</button>
+          </div>
+
+          <div className="side-nav-calendar">
+            <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+          </div>
+          <div className="side-nav-days">
+            <button type="button" className="side-day muted">27</button>
+            <button type="button" className="side-day muted">28</button>
+            <button type="button" className="side-day">29</button>
+            <button type="button" className="side-day muted">30</button>
+            <button type="button" className="side-day">1</button>
+            <button type="button" className="side-day weekend">2</button>
+            <button type="button" className="side-day weekend">3</button>
+            <button type="button" className="side-day">4</button>
+            <button type="button" className="side-day">5</button>
+            <button type="button" className="side-day">6</button>
+            <button type="button" className="side-day side-day-active">7</button>
+            <button type="button" className="side-day">8</button>
+            <button type="button" className="side-day weekend">9</button>
+            <button type="button" className="side-day weekend">10</button>
+            <button type="button" className="side-day">11</button>
+            <button type="button" className="side-day">12</button>
+            <button type="button" className="side-day">13</button>
+            <button type="button" className="side-day">14</button>
+            <button type="button" className="side-day">15</button>
+            <button type="button" className="side-day weekend">16</button>
+            <button type="button" className="side-day weekend">17</button>
+            <button type="button" className="side-day">18</button>
+            <button type="button" className="side-day">19</button>
+            <button type="button" className="side-day">20</button>
+            <button type="button" className="side-day">21</button>
+            <button type="button" className="side-day">22</button>
+            <button type="button" className="side-day weekend">23</button>
+            <button type="button" className="side-day weekend">24</button>
+            <button type="button" className="side-day">25</button>
+            <button type="button" className="side-day">26</button>
+            <button type="button" className="side-day">27</button>
+            <button type="button" className="side-day">28</button>
+            <button type="button" className="side-day">29</button>
+            <button type="button" className="side-day weekend">30</button>
+            <button type="button" className="side-day weekend">31</button>
+          </div>
+
+          <div className="side-nav-links">
+            <button type="button" className="side-link side-link-active">Сегодня</button>
+            <button type="button" className="side-link">Входящие</button>
+            <button type="button" className="side-link">Просрочено</button>
+            <button type="button" className="side-link">Метки и цвета</button>
+          </div>
+
+          <div className="side-nav-section">
+            <div className="side-nav-section-head">
+              <span>Избранные проекты</span>
+              <button type="button" aria-label="Добавить">＋</button>
+            </div>
+          </div>
+
+          <div className="side-nav-section">
+            <div className="side-nav-section-head">
+              <span>Мои проекты</span>
+              <button type="button" aria-label="Добавить">＋</button>
+            </div>
+          </div>
       </aside>
 
       <section className="board">
         <header className="board-head">
           <div className="board-title-wrap">
-            <span className="menu-icon">☰</span>
+            <button
+              className={`tool-btn tool-icon-btn nav-toggle-btn ${isNavOpen ? "nav-toggle-btn-open" : ""}`}
+              type="button"
+              onClick={() => setIsNavOpen((value) => !value)}
+              aria-label={isNavOpen ? "Скрыть меню" : "Показать меню"}
+              title={isNavOpen ? "Скрыть меню" : "Показать меню"}
+            >
+              <svg className="tool-icon-svg nav-toggle-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                <path d="M19 6v12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                <path d="M8 7l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
             <h1>{formatTodayLabel()}</h1>
           </div>
           <div className="board-tools">
-            <button className="tool-btn" onClick={loadTasks}>{loading ? "⟳" : "↻"}</button>
-            <button className="tool-btn" onClick={onLogout}>⎋</button>
+            <button className="tool-btn tool-icon-btn" type="button" aria-label="Фильтр" title="Фильтр">
+              <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                <path d="M4 6h16l-6.5 7.2V19l-3 1v-6.8Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <button className="tool-btn tool-icon-btn" type="button" aria-label="Сортировка" title="Сортировка">
+              <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                <path d="M8 4v14m0 0-3-3m3 3 3-3M16 20V6m0 0-3 3m3-3 3 3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <button className="tool-btn tool-icon-btn" type="button" aria-label="Еще" title="Еще">
+              <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                <circle cx="6" cy="12" r="1.8" fill="currentColor" />
+                <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+                <circle cx="18" cy="12" r="1.8" fill="currentColor" />
+              </svg>
+            </button>
+            <button
+              className={`tool-btn tool-icon-btn time-toggle-btn ${isTimeRailOpen ? "" : "time-toggle-btn-collapsed"}`}
+              type="button"
+              aria-label={isTimeRailOpen ? "Скрыть панель времени" : "Показать панель времени"}
+              title={isTimeRailOpen ? "Скрыть панель времени" : "Показать панель времени"}
+              onClick={() => setIsTimeRailOpen((value) => !value)}
+            >
+              <svg className="tool-icon-svg time-toggle-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                <path d="M5 6v12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                <path d="M17 7l-5 5 5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
           </div>
         </header>
 
@@ -1230,12 +1382,14 @@ function TasksPage({ token, onLogout }) {
         )}
       </section>
 
-      <aside className="time-rail" ref={timeRailRef}>
+      <aside className={`time-rail ${isTimeRailOpen ? "" : "time-rail-hidden"}`} ref={timeRailRef}>
         <button
           type="button"
           className="time-resizer"
           aria-label="Изменить ширину панели времени"
+          disabled={!isTimeRailOpen}
           onMouseDown={(event) => {
+            if (!isTimeRailOpen) return;
             resizeStartXRef.current = event.clientX;
             resizeStartWidthRef.current = timeRailWidth;
             setIsResizingTimeRail(true);
