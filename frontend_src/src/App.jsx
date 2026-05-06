@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import "./styles.css";
@@ -869,6 +869,10 @@ function TasksPage({ token, onLogout }) {
   const [viewMode, setViewMode] = useState("list");
   const [dragTaskId, setDragTaskId] = useState(null);
   const [quickTitle, setQuickTitle] = useState("");
+  const [timeRailWidth, setTimeRailWidth] = useState(300);
+  const resizeStartXRef = useRef(0);
+  const resizeStartWidthRef = useRef(300);
+  const [isResizingTimeRail, setIsResizingTimeRail] = useState(false);
 
   const filteredTasks = useMemo(() => {
     if (filterStatus === "all") return tasks;
@@ -995,8 +999,32 @@ function TasksPage({ token, onLogout }) {
     return `${hour}:${minute}`;
   });
 
+  useEffect(() => {
+    if (!isResizingTimeRail) return;
+
+    const minWidth = 180;
+    const maxWidth = 520;
+
+    function onMouseMove(event) {
+      const delta = resizeStartXRef.current - event.clientX;
+      const next = resizeStartWidthRef.current + delta;
+      setTimeRailWidth(Math.max(minWidth, Math.min(maxWidth, next)));
+    }
+
+    function onMouseUp() {
+      setIsResizingTimeRail(false);
+    }
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+  }, [isResizingTimeRail]);
+
   return (
-    <main className="workspace">
+    <main className="workspace" style={{ gridTemplateColumns: `56px minmax(360px, 1fr) ${timeRailWidth}px` }}>
       <aside className="left-rail">
         <button className="rail-btn">＋</button>
         <button className="rail-btn rail-btn-active">✓</button>
@@ -1094,6 +1122,16 @@ function TasksPage({ token, onLogout }) {
       </section>
 
       <aside className="time-rail">
+        <button
+          type="button"
+          className="time-resizer"
+          aria-label="Изменить ширину панели времени"
+          onMouseDown={(event) => {
+            resizeStartXRef.current = event.clientX;
+            resizeStartWidthRef.current = timeRailWidth;
+            setIsResizingTimeRail(true);
+          }}
+        />
         {timeSlots.map((slot) => {
           const isHour = slot.endsWith(":00");
           return (

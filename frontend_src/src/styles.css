@@ -904,6 +904,7 @@ textarea {
 }
 
 .time-rail {
+  position: relative;
   border-left: 1px solid var(--line);
   background: #f3ecdf;
   padding-top: 4px;
@@ -911,6 +912,22 @@ textarea {
   max-height: 100vh;
   overflow-y: auto;
   overflow-x: hidden;
+}
+
+.time-resizer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  padding: 0;
+}
+
+.time-resizer:hover {
+  background: #000;
 }
 
 .time-grid-row {
