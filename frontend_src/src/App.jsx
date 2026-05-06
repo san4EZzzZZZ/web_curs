@@ -532,7 +532,12 @@ function RegisterPage({ onAuth }) {
     try {
       const data = await request("/auth/register", {
         method: "POST",
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({
+          email,
+          full_name: fullName.trim(),
+          marketing_consent: consent,
+          password,
+        }),
       });
       onAuth(data.access_token);
       navigate("/app");

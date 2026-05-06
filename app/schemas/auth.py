@@ -3,6 +3,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 class UserCreate(BaseModel):
     email: EmailStr
+    full_name: str = Field(min_length=2, max_length=255)
+    marketing_consent: bool = False
     password: str = Field(min_length=8, max_length=128)
 
 
@@ -24,6 +26,8 @@ class UserRead(BaseModel):
 
     id: int
     email: EmailStr
+    full_name: str
+    marketing_consent: bool
 
 
 class TokenResponse(BaseModel):
