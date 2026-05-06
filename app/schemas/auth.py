@@ -21,6 +21,23 @@ class EmailCheckResponse(BaseModel):
     exists: bool
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ForgotPasswordResponse(BaseModel):
+    detail: str
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=512)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class ResetPasswordResponse(BaseModel):
+    detail: str
+
+
 class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

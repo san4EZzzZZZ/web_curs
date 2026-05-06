@@ -41,6 +41,8 @@ async def root() -> FileResponse:
 @app.get("/app", include_in_schema=False)
 @app.get("/offer", include_in_schema=False)
 @app.get("/privacy", include_in_schema=False)
+@app.get("/forgot-password", include_in_schema=False)
+@app.get("/reset-password", include_in_schema=False)
 async def spa_routes() -> FileResponse:
     return frontend_index()
 

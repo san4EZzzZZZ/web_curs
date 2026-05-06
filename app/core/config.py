@@ -16,6 +16,17 @@ class Settings(BaseSettings):
 
     secret_key: str = "CHANGE_ME"
     algorithm: str = "HS256"
+    reset_token_secret: str = "CHANGE_ME_RESET"
+    reset_token_expire_hours: int = 12
+    app_base_url: str = "http://localhost:5173"
+
+    smtp_host: str = "smtp.yandex.ru"
+    smtp_port: int = 465
+    smtp_use_ssl: bool = True
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_from_name: str = "Ticklt Support"
 
 
 @lru_cache

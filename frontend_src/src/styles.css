@@ -195,7 +195,8 @@ a {
   text-align: center;
   margin: 18px 0 0;
   color: var(--muted);
-  font-weight: 700;
+  font-size: 0.86rem;
+  font-weight: 600;
 }
 
 @keyframes passwordShellIn {
@@ -557,6 +558,11 @@ textarea {
 .hint {
   margin-bottom: 0;
   color: var(--muted);
+}
+
+.success-message {
+  color: var(--ok);
+  font-weight: 600;
 }
 
 .consent-row {

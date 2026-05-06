@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from hashlib import pbkdf2_hmac
 from hmac import compare_digest
 from os import urandom
@@ -32,3 +33,8 @@ def create_access_token(user_id: int, expires_minutes: int = 60) -> str:
     expire_at = datetime.now(timezone.utc) + timedelta(minutes=expires_minutes)
     payload = {"sub": str(user_id), "exp": expire_at}
     return encode(payload, settings.secret_key, algorithm=settings.algorithm)
+
+
+def hash_reset_token(raw_token: str) -> str:
+    salted = f"{raw_token}:{settings.reset_token_secret}"
+    return sha256(salted.encode("utf-8")).hexdigest()

@@ -256,6 +256,152 @@ function PrivacyPage() {
   );
 }
 
+function ForgotPasswordPage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [email] = useState(searchParams.get("email") || "");
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+    try {
+      await request("/auth/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ email }),
+      });
+      setDone(true);
+    } catch (err) {
+      setError(err.message || "Не удалось отправить ссылку");
+    }
+  }
+
+  return (
+    <AuthLayout
+      title="Восстановление пароля"
+      subtitle="Проверьте email и отправьте запрос на восстановление."
+      showSocial={false}
+      showBack
+      onBack={() => navigate("/login")}
+    >
+      <form className="task-form" onSubmit={submit}>
+        <label className="icon-input icon-input-disabled" aria-label="Адрес электронной почты">
+          <span className="icon-input-mark" aria-hidden="true">✉</span>
+          <input className="icon-input-control" type="email" value={email} disabled />
+        </label>
+        <button type="submit" className="btn btn-primary btn-continue" disabled={!email.trim() || done}>
+          Отправить ссылку
+        </button>
+      </form>
+      {error && <p className="error auth-error">{error}</p>}
+      {done && (
+        <p className="hint success-message">
+          Если такой аккаунт существует, вам будет отправлена ссылка на восстановление пароля.
+        </p>
+      )}
+    </AuthLayout>
+  );
+}
+
+function ResetPasswordPage() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [token] = useState(searchParams.get("token") || "");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (!done) return;
+    const timerId = setTimeout(() => {
+      navigate("/login");
+    }, 5000);
+    return () => clearTimeout(timerId);
+  }, [done, navigate]);
+
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+    if (!token) {
+      setError("Ссылка для восстановления недействительна или истекла");
+      return;
+    }
+    if (password.trim().length < 8) {
+      setError("Пароль должен содержать не менее 8 символов");
+      return;
+    }
+    try {
+      await request("/auth/reset-password", {
+        method: "POST",
+        body: JSON.stringify({
+          token,
+          password,
+        }),
+      });
+      setDone(true);
+    } catch (err) {
+      setError(err.message || "Не удалось обновить пароль");
+    }
+  }
+
+  return (
+    <AuthLayout
+      title="Новый пароль"
+      subtitle="Придумайте новый пароль для аккаунта."
+      showSocial={false}
+      showBack
+      onBack={() => navigate("/login")}
+    >
+      <form className="task-form" onSubmit={submit} noValidate>
+        <label className={`icon-input ${error ? "icon-input-error" : ""}`} aria-label="Пароль">
+          <span className="icon-input-mark" aria-hidden="true">
+            <svg className="field-lock-icon" viewBox="0 0 24 24" role="img">
+              <path d="M8 10V8a4 4 0 1 1 8 0v2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              <rect x="6" y="10" width="12" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+            </svg>
+          </span>
+          <input
+            className="icon-input-control"
+            type={showPassword ? "text" : "password"}
+            placeholder="Новый пароль*"
+            value={password}
+            onChange={(e) => {
+              setPassword(removeCyrillic(e.target.value));
+              if (error) setError("");
+            }}
+          />
+          <button
+            type="button"
+            className="password-eye"
+            onClick={() => setShowPassword((value) => !value)}
+            aria-label="Показать или скрыть пароль"
+          >
+            {showPassword ? (
+              <svg className="eye-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                <path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                <circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
+              </svg>
+            ) : (
+              <svg className="eye-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                <path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                <circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                <path d="M4 4l16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            )}
+          </button>
+        </label>
+        {error && <p className="error auth-error">{error}</p>}
+        <button type="submit" className="btn btn-primary btn-continue" disabled={!password.trim() || done}>
+          Сохранить пароль
+        </button>
+      </form>
+      {done && <p className="hint success-message">Пароль успешно обновлен. Теперь вы можете войти в аккаунт.</p>}
+    </AuthLayout>
+  );
+}
+
 function LoginPage({ onAuth }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -492,7 +638,9 @@ function LoginPage({ onAuth }) {
                   Войти
                 </button>
               </form>
-              <p className="forgot-link">Забыли пароль?</p>
+              <p className="forgot-link">
+                <Link to={`/forgot-password?email=${encodeURIComponent(email)}`}>Забыли пароль?</Link>
+              </p>
             </section>
           </div>
         </main>
@@ -958,6 +1106,8 @@ export default function App() {
         />
         <Route path="/offer" element={<OfferPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>

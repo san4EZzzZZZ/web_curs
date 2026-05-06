@@ -1,10 +1,27 @@
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from secrets import token_urlsafe
+import smtplib
+
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.config import get_settings
+from app.core.security import create_access_token, hash_password, hash_reset_token, verify_password
+from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
-from app.schemas.auth import EmailCheckResponse, TokenResponse, UserCreate, UserLogin, UserRead
+from app.schemas.auth import (
+    EmailCheckResponse,
+    ForgotPasswordResponse,
+    ResetPasswordResponse,
+    TokenResponse,
+    UserCreate,
+    UserLogin,
+    UserRead,
+)
+
+settings = get_settings()
 
 
 class AuthService:
@@ -35,6 +52,77 @@ class AuthService:
         existing = await self.session.execute(select(User).where(User.email == email))
         return EmailCheckResponse(exists=existing.scalar_one_or_none() is not None)
 
+    async def forgot_password(self, email: str) -> ForgotPasswordResponse:
+        result = await self.session.execute(select(User).where(User.email == email))
+        user = result.scalar_one_or_none()
+
+        # Return identical response to avoid account enumeration.
+        generic = ForgotPasswordResponse(
+            detail="Если такой аккаунт существует, вам будет отправлена ссылка на восстановление пароля."
+        )
+
+        if user is None:
+            return generic
+
+        now = datetime.now(timezone.utc)
+        # Invalidate all previous active reset links for this user.
+        previous_tokens = await self.session.execute(
+            select(PasswordResetToken).where(
+                PasswordResetToken.user_id == user.id,
+                PasswordResetToken.is_active.is_(True),
+                PasswordResetToken.used_at.is_(None),
+            )
+        )
+        for item in previous_tokens.scalars().all():
+            item.is_active = False
+
+        raw_token = token_urlsafe(48)
+        token_hash = hash_reset_token(raw_token)
+        expires_at = now + timedelta(hours=settings.reset_token_expire_hours)
+        reset_token = PasswordResetToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=expires_at,
+            is_active=True,
+        )
+        self.session.add(reset_token)
+        await self.session.commit()
+
+        reset_link = f"{settings.app_base_url.rstrip('/')}/reset-password?token={raw_token}"
+        self._send_reset_email(user.email, user.full_name, reset_link, settings.reset_token_expire_hours)
+        return generic
+
+    async def reset_password(self, token: str, password: str) -> ResetPasswordResponse:
+        token_hash = hash_reset_token(token)
+        now = datetime.now(timezone.utc)
+        result = await self.session.execute(
+            select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
+        )
+        reset_record = result.scalar_one_or_none()
+        if (
+            reset_record is None
+            or not reset_record.is_active
+            or reset_record.used_at is not None
+            or reset_record.expires_at < now
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Ссылка для восстановления недействительна или истекла",
+            )
+
+        user = await self.session.get(User, reset_record.user_id)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Ссылка для восстановления недействительна или истекла",
+            )
+
+        user.hashed_password = hash_password(password)
+        reset_record.used_at = now
+        reset_record.is_active = False
+        await self.session.commit()
+        return ResetPasswordResponse(detail="Пароль успешно обновлен")
+
     async def login(self, payload: UserLogin) -> TokenResponse:
         result = await self.session.execute(select(User).where(User.email == payload.email))
         user = result.scalar_one_or_none()
@@ -45,3 +133,51 @@ class AuthService:
             )
 
         return TokenResponse(access_token=create_access_token(user.id), user=UserRead.model_validate(user))
+
+    def _send_reset_email(self, recipient: str, full_name: str, reset_link: str, expires_hours: int) -> None:
+        if not settings.smtp_user or not settings.smtp_password:
+            return
+
+        msg = EmailMessage()
+        msg["Subject"] = "Восстановление пароля Ticklt"
+        msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email or settings.smtp_user}>"
+        msg["To"] = recipient
+
+        safe_name = full_name.strip() if full_name else "пользователь"
+        msg.set_content(
+            f"Здравствуйте, {safe_name}!\n\n"
+            f"Чтобы восстановить пароль, перейдите по ссылке:\n{reset_link}\n\n"
+            f"Ссылка действует {expires_hours} часов и может быть использована только один раз.\n"
+            "Если вы не запрашивали восстановление пароля, просто проигнорируйте это письмо."
+        )
+        msg.add_alternative(
+            f"""
+            <html>
+              <body style="font-family:Arial,sans-serif;background:#f7f3ec;padding:20px;color:#191510;">
+                <div style="max-width:560px;margin:0 auto;background:#fffaf2;border:1px solid #d7cdbb;border-radius:14px;padding:24px;">
+                  <h2 style="margin:0 0 12px 0;">Восстановление пароля Ticklt</h2>
+                  <p style="margin:0 0 10px 0;">Здравствуйте, {safe_name}!</p>
+                  <p style="margin:0 0 16px 0;">Нажмите кнопку ниже, чтобы восстановить пароль.</p>
+                  <p style="margin:0 0 18px 0;">
+                    <a href="{reset_link}" style="display:inline-block;background:#1057ff;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;">
+                      Восстановить пароль
+                    </a>
+                  </p>
+                  <p style="margin:0 0 6px 0;color:#5f584d;">Ссылка действует {expires_hours} часов и работает только один раз.</p>
+                  <p style="margin:0;color:#5f584d;">Если вы не запрашивали восстановление, просто проигнорируйте это письмо.</p>
+                </div>
+              </body>
+            </html>
+            """,
+            subtype="html",
+        )
+
+        if settings.smtp_use_ssl:
+            with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=20) as smtp:
+                smtp.login(settings.smtp_user, settings.smtp_password)
+                smtp.send_message(msg)
+        else:
+            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as smtp:
+                smtp.starttls()
+                smtp.login(settings.smtp_user, settings.smtp_password)
+                smtp.send_message(msg)

@@ -2,7 +2,17 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import get_db_session
-from app.schemas.auth import EmailCheckRequest, EmailCheckResponse, TokenResponse, UserCreate, UserLogin
+from app.schemas.auth import (
+    EmailCheckRequest,
+    EmailCheckResponse,
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
+    ResetPasswordRequest,
+    ResetPasswordResponse,
+    TokenResponse,
+    UserCreate,
+    UserLogin,
+)
 from app.services.auth_service import AuthService
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -33,3 +43,21 @@ async def check_email(
 ) -> EmailCheckResponse:
     service = AuthService(session)
     return await service.check_email(str(payload.email))
+
+
+@router.post("/forgot-password", response_model=ForgotPasswordResponse)
+async def forgot_password(
+    payload: ForgotPasswordRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> ForgotPasswordResponse:
+    service = AuthService(session)
+    return await service.forgot_password(str(payload.email))
+
+
+@router.post("/reset-password", response_model=ResetPasswordResponse)
+async def reset_password(
+    payload: ResetPasswordRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> ResetPasswordResponse:
+    service = AuthService(session)
+    return await service.reset_password(token=payload.token, password=payload.password)
