@@ -783,16 +783,39 @@ textarea {
   grid-auto-rows: 46px;
   gap: 8px;
   align-content: start;
-  padding: 10px 10px 14px;
+  justify-items: center;
+  place-items: center;
+  padding: 10px 0 14px;
 }
 
 .rail-btn {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   border-radius: 10px;
   background: transparent;
   color: #6d6558;
   font-size: 1.2rem;
   cursor: pointer;
+}
+
+.rail-plus-icon {
+  width: 28px;
+  height: 28px;
+  display: block;
+  margin: 0 auto;
+}
+
+.rail-plus-bg {
+  fill: #d8cfbf;
+}
+
+.rail-plus-mark {
+  stroke: var(--ink);
+  opacity: 0.45;
 }
 
 .rail-btn-active {
@@ -824,7 +847,7 @@ textarea {
 
 .board-title-wrap h1 {
   margin: 0;
-  font-size: 2rem;
+  font-size: 1.55rem;
   font-weight: 700;
 }
 
@@ -854,24 +877,84 @@ textarea {
   min-height: 46px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 14px;
+  gap: 0;
+  padding: 0 12px;
 }
 
 .quick-add span {
   color: #7f776b;
   font-size: 1.4rem;
+  width: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  transform: translateY(-1px);
 }
 
 .quick-add input {
+  flex: 1;
   border: 0;
   background: transparent;
   color: var(--ink);
-  padding: 0;
+  padding: 0 0 0 8px;
+  min-width: 0;
 }
 
 .quick-add input:focus {
   outline: none;
+}
+
+.quick-add-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  flex-shrink: 0;
+}
+
+.quick-action-btn {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #eee8dc;
+  color: var(--muted);
+  padding: 0;
+  cursor: pointer;
+  font-size: 0.9rem;
+  line-height: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.quick-action-btn:hover {
+  transform: translateY(-1px);
+  background: #e8e1d4;
+  border-color: #cbbca5;
+}
+
+.quick-action-btn:active {
+  transform: translateY(0);
+}
+
+.quick-action-btn-active {
+  background: #eee8dc;
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.quick-action-icon {
+  display: inline-block;
+  filter: grayscale(1) saturate(0) brightness(0.62);
+}
+
+.quick-action-svg {
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 
 .empty-main {

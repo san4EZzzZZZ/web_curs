@@ -1047,7 +1047,12 @@ function TasksPage({ token, onLogout }) {
   return (
     <main className="workspace" style={{ gridTemplateColumns: `56px minmax(360px, 1fr) ${timeRailWidth}px` }}>
       <aside className="left-rail">
-        <button className="rail-btn">＋</button>
+        <button className="rail-btn" aria-label="Добавить">
+          <svg className="rail-plus-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" className="rail-plus-bg" />
+            <path d="M12 8v8M8 12h8" className="rail-plus-mark" fill="none" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </button>
         <button className="rail-btn rail-btn-active">✓</button>
         <button className="rail-btn">◫</button>
         <button className="rail-btn">👤</button>
@@ -1076,6 +1081,62 @@ function TasksPage({ token, onLogout }) {
             onChange={(event) => setQuickTitle(event.target.value)}
             maxLength={255}
           />
+          {quickTitle.trim() && (
+            <div className="quick-add-actions">
+              <button type="button" className="quick-action-btn" aria-label="Исполнитель" title="Исполнитель">
+                <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path
+                    d="M5 19c.7-3 3.1-4.8 7-4.8s6.3 1.8 7 4.8"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+              <button type="button" className="quick-action-btn quick-action-btn-active" aria-label="Дата" title="Дата">
+                <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <rect x="4" y="6.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path d="M8 4v4M16 4v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+              </button>
+              <button type="button" className="quick-action-btn" aria-label="Повтор" title="Повтор">
+                <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <path
+                    d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+              <button type="button" className="quick-action-btn" aria-label="Проект" title="Проект">
+                <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <path d="M4 8h6l2 2h8v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                </svg>
+              </button>
+              <button type="button" className="quick-action-btn" aria-label="Метки" title="Метки">
+                <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <path d="M20 13l-7 7-9-9V4h7Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                  <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" />
+                </svg>
+              </button>
+              <button type="button" className="quick-action-btn" aria-label="Цвет" title="Цвет">
+                <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <path d="M12 4c3.5 4.1 5.2 6.8 5.2 9a5.2 5.2 0 1 1-10.4 0c0-2.2 1.7-4.9 5.2-9Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                </svg>
+              </button>
+              <button type="submit" className="quick-action-btn" aria-label="Файлы" title="Файлы">
+                <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <path d="M8.5 12.5 14 7a3 3 0 1 1 4.2 4.2l-8 8a5 5 0 0 1-7.1-7.1l8-8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            </div>
+          )}
         </form>
 
         {error && <p className="error auth-error">{error}</p>}
