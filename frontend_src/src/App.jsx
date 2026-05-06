@@ -1094,9 +1094,15 @@ function TasksPage({ token, onLogout }) {
       </section>
 
       <aside className="time-rail">
-        {timeSlots.map((slot) => (
-          <div key={slot} className="time-row">{slot.endsWith(":00") ? slot : ""}</div>
-        ))}
+        {timeSlots.map((slot) => {
+          const isHour = slot.endsWith(":00");
+          return (
+            <div key={slot} className={`time-grid-row ${isHour ? "hour-row" : "half-row"}`}>
+              <div className="time-label">{isHour ? slot : ""}</div>
+              <div className="time-cell" />
+            </div>
+          );
+        })}
       </aside>
     </main>
   );

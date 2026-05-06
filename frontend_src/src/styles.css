@@ -913,12 +913,29 @@ textarea {
   overflow-x: hidden;
 }
 
-.time-row {
+.time-grid-row {
+  display: grid;
+  grid-template-columns: 72px 1fr;
   height: 30px;
-  border-bottom: 1px solid var(--line);
+}
+
+.time-label {
   color: #7b7468;
   font-size: 0.86rem;
-  padding-left: 8px;
+  padding: 0 10px 0 8px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.time-cell {
+  border-bottom: 1px solid var(--line);
+}
+
+.half-row .time-cell {
+  border-bottom-style: dotted;
+  opacity: 0.9;
 }
 
 .board-list {
