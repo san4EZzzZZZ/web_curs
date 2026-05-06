@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
 
 import "./styles.css";
+import mailruLogo from "./assets/mailru.svg";
+import yandexLogo from "./assets/yandex.svg";
+import vkLogo from "./assets/vk.svg";
 
 const STORAGE_KEY = "tms_token";
 
@@ -104,8 +107,10 @@ function AuthLayout({ title, subtitle, children }) {
 
       <div className="auth-frame">
         <div className="auth-brand">
-          <div className="auth-logo">LT</div>
-          <p>LeaderTask</p>
+          <div className="auth-logo" aria-label="Ticklt logo">
+            ✓
+          </div>
+          <p>Ticklt</p>
         </div>
 
         <section className="panel auth-box">
@@ -116,17 +121,67 @@ function AuthLayout({ title, subtitle, children }) {
           <div className="auth-divider"><span>или</span></div>
 
           <div className="social-grid">
-            <button type="button" className="social-btn">Продолжить с Mail.ru</button>
-            <button type="button" className="social-btn">Продолжить с Яндекс</button>
-            <button type="button" className="social-btn">Продолжить с VK</button>
+            <button type="button" className="social-btn">
+              <span className="social-icon mail" aria-hidden="true">
+                <img src={mailruLogo} alt="" />
+              </span>
+              <span>Продолжить с Mail.ru</span>
+            </button>
+            <button type="button" className="social-btn">
+              <span className="social-icon yandex" aria-hidden="true">
+                <img src={yandexLogo} alt="" />
+              </span>
+              <span>Продолжить с Яндекс</span>
+            </button>
+            <button type="button" className="social-btn">
+              <span className="social-icon vk" aria-hidden="true">
+                <img src={vkLogo} alt="" />
+              </span>
+              <span>Продолжить с VK</span>
+            </button>
           </div>
         </section>
 
         <p className="auth-legal">
-          Продолжая, вы соглашаетесь с <a href="#">публичной офертой</a> и <a href="#">политикой конфиденциальности</a>.
+          Продолжая, вы соглашаетесь с <Link to="/offer">публичной офертой</Link> и{" "}
+          <Link to="/privacy">политикой конфиденциальности</Link>.
         </p>
       </div>
     </main>
+  );
+}
+
+function LegalLayout({ title, children }) {
+  return (
+    <main className="auth-shell">
+      <div className="bg-shape bg-shape-a" />
+      <div className="bg-shape bg-shape-b" />
+      <section className="panel legal-box">
+        <h1 className="auth-title">{title}</h1>
+        <div className="legal-content">{children}</div>
+        <p className="legal-back"><Link to="/login">Назад к авторизации</Link></p>
+      </section>
+    </main>
+  );
+}
+
+function OfferPage() {
+  return (
+    <LegalLayout title="Публичная оферта">
+      <p>Настоящий документ является предложением использовать сервис Ticklt на условиях, изложенных ниже.</p>
+      <p>Продолжая использование сервиса, вы подтверждаете согласие с правилами использования, обработкой данных и условиями доступа к функциональности.</p>
+      <p>Администрация вправе обновлять условия оферты. Актуальная версия всегда доступна на этой странице.</p>
+    </LegalLayout>
+  );
+}
+
+function PrivacyPage() {
+  return (
+    <LegalLayout title="Политика конфиденциальности">
+      <p>Ticklt обрабатывает только данные, необходимые для регистрации, входа и работы с задачами.</p>
+      <p>Мы не передаем персональные данные третьим лицам, за исключением случаев, предусмотренных законодательством.</p>
+      <p>Вы можете запросить удаление аккаунта и связанных данных, обратившись к администратору сервиса.</p>
+    </LegalLayout>
   );
 }
 
@@ -190,7 +245,7 @@ function LoginPage({ onAuth }) {
           title="Введите адрес электронной почты"
           subtitle="Вы будете перенаправлены на экран входа, если у вас уже есть аккаунт, или на экран регистрации, если вы новый пользователь."
         >
-          <form className="task-form" onSubmit={submit}>
+          <form className="task-form auth-email-form" onSubmit={submit}>
             <label className="icon-input" aria-label="Адрес электронной почты">
               <span className="icon-input-mark" aria-hidden="true">✉</span>
               <input
@@ -201,8 +256,18 @@ function LoginPage({ onAuth }) {
                 onChange={(e) => setEmail(e.target.value)}
                 required
               />
+              {email && (
+                <button
+                  type="button"
+                  className="icon-input-clear"
+                  onClick={() => setEmail("")}
+                  aria-label="Очистить email"
+                >
+                  ×
+                </button>
+              )}
             </label>
-            <button type="submit" className="btn btn-primary" disabled={!email.trim()}>
+            <button type="submit" className="btn btn-primary btn-continue" disabled={!email.trim()}>
               Продолжить
             </button>
           </form>
@@ -218,8 +283,10 @@ function LoginPage({ onAuth }) {
 
           <div className="auth-frame password-frame">
             <div className="auth-brand">
-              <div className="auth-logo">LT</div>
-              <p>LeaderTask</p>
+              <div className="auth-logo" aria-label="Ticklt logo">
+                ✓
+              </div>
+              <p>Ticklt</p>
             </div>
 
             <section className="panel auth-box password-panel">
@@ -308,6 +375,16 @@ function RegisterPage({ onAuth }) {
             onChange={(e) => setEmail(e.target.value)}
             required
           />
+          {email && (
+            <button
+              type="button"
+              className="icon-input-clear"
+              onClick={() => setEmail("")}
+              aria-label="Очистить email"
+            >
+              ×
+            </button>
+          )}
         </label>
         <label className="icon-input" aria-label="Полное имя">
           <span className="icon-input-mark" aria-hidden="true">◉</span>
@@ -627,6 +704,8 @@ export default function App() {
           </ProtectedRoute>
         }
       />
+      <Route path="/offer" element={<OfferPage />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
