@@ -415,6 +415,12 @@ select {
   display: block;
 }
 
+.field-user-icon {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
 .icon-input-control {
   border: 0;
   background: transparent;
@@ -559,13 +565,14 @@ textarea {
   gap: 10px;
   color: var(--muted);
   font-weight: 600;
+  font-size: 0.8rem;
 }
 
 .consent-row input[type="checkbox"] {
   width: 18px;
   height: 18px;
   margin-top: 2px;
-  accent-color: var(--accent);
+  accent-color: #ff7b2f;
 }
 
 .error {
@@ -579,9 +586,17 @@ textarea {
 }
 
 .auth-error {
-  margin-top: -8px;
+  margin: -8px 0 0;
   color: #ff3b57;
   font-size: 0.70rem;
+}
+
+.auth-email-form .auth-error {
+  margin-top: -16px;
+}
+
+.name-error {
+  margin-top: -10px;
 }
 
 .list-head {

@@ -83,6 +83,13 @@ function removeCyrillic(value) {
   return String(value || "").replace(/[А-Яа-яЁё]/g, "");
 }
 
+function isValidEmail(value) {
+  const email = String(value || "").trim();
+  if (!email) return false;
+  if (/[А-Яа-яЁё]/.test(email)) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
 function formatApiError(detail) {
   function translateMessage(message) {
     const text = String(message || "");
@@ -153,37 +160,57 @@ async function authRequest(path, token, options = {}) {
   });
 }
 
-function AuthLayout({ title, subtitle, children }) {
+function AuthLayout({ title, subtitle, children, showSocial = true, showBack = false, onBack }) {
   return (
     <main className="auth-shell">
+      {showBack && (
+        <div className="password-back-wrap">
+          <button type="button" className="password-back" onClick={onBack} aria-label="Назад">
+            <svg className="back-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+              <path
+                d="M15 5l-7 7 7 7"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+      )}
       <div className="auth-frame">
         <section className="panel auth-box">
           <h1 className="auth-title">{title}</h1>
           <p className="subtitle auth-subtitle">{subtitle}</p>
           {children}
 
-          <div className="auth-divider"><span>или</span></div>
+          {showSocial && (
+            <>
+              <div className="auth-divider"><span>или</span></div>
 
-          <div className="social-grid">
-            <button type="button" className="btn btn-continue social-btn">
-              <span className="social-icon mail" aria-hidden="true">
-                <img src={mailruLogo} alt="" />
-              </span>
-              <span>Продолжить с Mail.ru</span>
-            </button>
-            <button type="button" className="btn btn-continue social-btn">
-              <span className="social-icon yandex" aria-hidden="true">
-                <img src={yandexLogo} alt="" />
-              </span>
-              <span>Продолжить с Яндекс</span>
-            </button>
-            <button type="button" className="btn btn-continue social-btn">
-              <span className="social-icon vk" aria-hidden="true">
-                <img src={vkLogo} alt="" />
-              </span>
-              <span>Продолжить с VK</span>
-            </button>
-          </div>
+              <div className="social-grid">
+                <button type="button" className="btn btn-continue social-btn">
+                  <span className="social-icon mail" aria-hidden="true">
+                    <img src={mailruLogo} alt="" />
+                  </span>
+                  <span>Продолжить с Mail.ru</span>
+                </button>
+                <button type="button" className="btn btn-continue social-btn">
+                  <span className="social-icon yandex" aria-hidden="true">
+                    <img src={yandexLogo} alt="" />
+                  </span>
+                  <span>Продолжить с Яндекс</span>
+                </button>
+                <button type="button" className="btn btn-continue social-btn">
+                  <span className="social-icon vk" aria-hidden="true">
+                    <img src={vkLogo} alt="" />
+                  </span>
+                  <span>Продолжить с VK</span>
+                </button>
+              </div>
+            </>
+          )}
         </section>
 
         <p className="auth-legal">
@@ -237,11 +264,27 @@ function LoginPage({ onAuth }) {
   const [error, setError] = useState("");
   const [step, setStep] = useState("email");
   const [showPassword, setShowPassword] = useState(false);
+  const [emailInvalidLocked, setEmailInvalidLocked] = useState(false);
+  const [passwordInvalidLocked, setPasswordInvalidLocked] = useState(false);
 
   useEffect(() => {
     const emailFromUrl = searchParams.get("email");
     if (emailFromUrl) setEmail(emailFromUrl);
   }, [searchParams]);
+
+  function handleEmailChange(nextValue) {
+    const cleaned = removeCyrillic(nextValue);
+    setEmail(cleaned);
+    if (error) setError("");
+    if (emailInvalidLocked) setEmailInvalidLocked(false);
+  }
+
+  function handlePasswordChange(nextValue) {
+    const cleaned = removeCyrillic(nextValue);
+    setPassword(cleaned);
+    if (error) setError("");
+    if (passwordInvalidLocked) setPasswordInvalidLocked(false);
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -250,6 +293,11 @@ function LoginPage({ onAuth }) {
     if (step === "email") {
       if (!email.trim()) {
         setError("Введите email");
+        return;
+      }
+      if (!isValidEmail(email)) {
+        setError("Некорректный email");
+        setEmailInvalidLocked(true);
         return;
       }
       try {
@@ -270,6 +318,12 @@ function LoginPage({ onAuth }) {
       return;
     }
 
+    if (!password.trim()) {
+      setError("Введите пароль");
+      setPasswordInvalidLocked(true);
+      return;
+    }
+
     try {
       const data = await request("/auth/login", {
         method: "POST",
@@ -278,7 +332,13 @@ function LoginPage({ onAuth }) {
       onAuth(data.access_token);
       navigate("/app");
     } catch (err) {
-      setError(err.message);
+      const message = String(err.message || "");
+      if (message.toLowerCase().includes("пароль: слишком короткое значение")) {
+        setError("Неверный пароль");
+      } else {
+        setError(message);
+      }
+      setPasswordInvalidLocked(true);
     }
   }
 
@@ -289,16 +349,17 @@ function LoginPage({ onAuth }) {
           title="Введите адрес электронной почты"
           subtitle="Вы будете перенаправлены на экран входа, если у вас уже есть аккаунт, или на экран регистрации, если вы новый пользователь."
         >
-          <form className="task-form auth-email-form" onSubmit={submit}>
-            <label className="icon-input" aria-label="Адрес электронной почты">
+          <form className="task-form auth-email-form" onSubmit={submit} noValidate>
+            <label className={`icon-input ${error ? "icon-input-error" : ""}`} aria-label="Адрес электронной почты">
               <span className="icon-input-mark" aria-hidden="true">✉</span>
               <input
                 className="icon-input-control"
-                type="email"
+                type="text"
+                inputMode="email"
+                autoComplete="email"
                 placeholder="Адрес электронной почты"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
+                onChange={(e) => handleEmailChange(e.target.value)}
               />
               {email && (
                 <button
@@ -311,16 +372,25 @@ function LoginPage({ onAuth }) {
                 </button>
               )}
             </label>
-            <button type="submit" className="btn btn-primary btn-continue" disabled={!email.trim()}>
+            {error && <p className="error auth-error">{error}</p>}
+            <button type="submit" className="btn btn-primary btn-continue" disabled={emailInvalidLocked}>
               Продолжить
             </button>
           </form>
-          {error && <p className="error">{error}</p>}
         </AuthLayout>
       ) : (
         <main className="auth-shell auth-shell-password">
           <div className="password-back-wrap">
-            <button type="button" className="password-back" onClick={() => setStep("email")} aria-label="Назад">
+            <button
+              type="button"
+              className="password-back"
+              onClick={() => {
+                setError("");
+                setPasswordInvalidLocked(false);
+                setStep("email");
+              }}
+              aria-label="Назад"
+            >
               <svg className="back-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
                 <path
                   d="M15 5l-7 7 7 7"
@@ -339,7 +409,7 @@ function LoginPage({ onAuth }) {
               <h1 className="auth-title">С возвращением!</h1>
               <p className="subtitle auth-subtitle">Введите пароль для входа в аккаунт.</p>
 
-              <form className="task-form" onSubmit={submit}>
+              <form className="task-form" onSubmit={submit} noValidate>
                 <label className="icon-input icon-input-disabled" aria-label="Адрес электронной почты">
                   <span className="icon-input-mark" aria-hidden="true">✉</span>
                   <input className="icon-input-control" type="email" value={email} disabled />
@@ -371,9 +441,7 @@ function LoginPage({ onAuth }) {
                     type={showPassword ? "text" : "password"}
                     placeholder="Пароль*"
                     value={password}
-                    onChange={(e) => setPassword(removeCyrillic(e.target.value))}
-                    minLength={8}
-                    required
+                    onChange={(e) => handlePasswordChange(e.target.value)}
                   />
                   <button
                     type="button"
@@ -416,7 +484,11 @@ function LoginPage({ onAuth }) {
                   </button>
                 </div>
                 {error && <p className="error auth-error">{error}</p>}
-                <button type="submit" className="btn btn-primary btn-continue" disabled={!password.trim()}>
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-continue"
+                  disabled={passwordInvalidLocked || !password.trim()}
+                >
                   Войти
                 </button>
               </form>
@@ -435,16 +507,25 @@ function RegisterPage({ onAuth }) {
   const [email, setEmail] = useState(searchParams.get("email") || "");
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [consent, setConsent] = useState(true);
   const [error, setError] = useState("");
+  const [nameError, setNameError] = useState("");
+  const [passwordError, setPasswordError] = useState("");
 
   async function submit(event) {
     event.preventDefault();
     setError("");
+    setNameError("");
+    setPasswordError("");
 
-    if (password !== confirmPassword) {
-      setError("Пароли не совпадают");
+    if (fullName.trim().length < 2) {
+      setNameError("Длина имени не может быть меньше 2 символов");
+      return;
+    }
+
+    if (password.trim().length < 8) {
+      setPasswordError("Пароль должен содержать не менее 8 символов");
       return;
     }
 
@@ -461,7 +542,13 @@ function RegisterPage({ onAuth }) {
   }
 
   return (
-    <AuthLayout title="Добро пожаловать!" subtitle="Заполните простую форму и откройте все возможности приложения.">
+    <AuthLayout
+      title="Добро пожаловать!"
+      subtitle="Заполните простую форму и откройте все возможности приложения."
+      showSocial={false}
+      showBack
+      onBack={() => navigate("/login")}
+    >
       <form className="task-form" onSubmit={submit}>
         <label className="icon-input icon-input-disabled" aria-label="Адрес электронной почты">
           <span className="icon-input-mark" aria-hidden="true">✉</span>
@@ -470,62 +557,123 @@ function RegisterPage({ onAuth }) {
             type="email"
             placeholder="Адрес электронной почты"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
+            disabled
           />
-          {email && (
-            <button
-              type="button"
-              className="icon-input-clear"
-              onClick={() => setEmail("")}
-              aria-label="Очистить email"
-            >
-              ×
-            </button>
-          )}
         </label>
-        <label className="icon-input" aria-label="Полное имя">
-          <span className="icon-input-mark" aria-hidden="true">◉</span>
+        <label className={`icon-input ${nameError ? "icon-input-error" : ""}`} aria-label="Полное имя">
+          <span className="icon-input-mark" aria-hidden="true">
+            <svg className="field-user-icon" viewBox="0 0 24 24" role="img">
+              <circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="2" />
+              <path
+                d="M5 19c.7-3 3.1-4.8 7-4.8s6.3 1.8 7 4.8"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
+          </span>
           <input
             className="icon-input-control"
             type="text"
             placeholder="Полное имя*"
             value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
+            onChange={(e) => {
+              setFullName(e.target.value);
+              if (nameError) setNameError("");
+            }}
             required
           />
         </label>
+        {nameError && <p className="error auth-error name-error">{nameError}</p>}
         <div className="password-row">
-          <input
-            type="password"
-            placeholder="Пароль*"
-            value={password}
-            onChange={(e) => setPassword(removeCyrillic(e.target.value))}
-            minLength={8}
-            required
-          />
+          <label className={`icon-input ${passwordError ? "icon-input-error" : ""}`} aria-label="Пароль">
+            <span className="icon-input-mark" aria-hidden="true">
+              <svg className="field-lock-icon" viewBox="0 0 24 24" role="img">
+                <path
+                  d="M8 10V8a4 4 0 1 1 8 0v2"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+                <rect
+                  x="6"
+                  y="10"
+                  width="12"
+                  height="10"
+                  rx="2"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                />
+              </svg>
+            </span>
+            <input
+              className="icon-input-control"
+              type={showPassword ? "text" : "password"}
+              placeholder="Пароль*"
+              value={password}
+              onChange={(e) => {
+                setPassword(removeCyrillic(e.target.value));
+                if (passwordError) setPasswordError("");
+              }}
+            />
+            <button
+              type="button"
+              className="password-eye"
+              onClick={() => setShowPassword((value) => !value)}
+              aria-label="Показать или скрыть пароль"
+            >
+              {showPassword ? (
+                <svg className="eye-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <path
+                    d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                </svg>
+              ) : (
+                <svg className="eye-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <path
+                    d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path
+                    d="M4 4l16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              )}
+            </button>
+          </label>
         </div>
-        <input
-          type="password"
-          placeholder="Повтори пароль"
-          value={confirmPassword}
-          onChange={(e) => setConfirmPassword(removeCyrillic(e.target.value))}
-          minLength={8}
-          required
-        />
+        {passwordError && <p className="error auth-error">{passwordError}</p>}
         <label className="consent-row">
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
           <span>Я соглашаюсь получать информационные и рекламные сообщения.</span>
         </label>
         <button
           type="submit"
-          className="btn btn-accent"
-          disabled={!email.trim() || !fullName.trim() || !password.trim() || !confirmPassword.trim() || !consent}
+          className="btn btn-accent btn-continue"
+          disabled={!email.trim() || !fullName.trim() || !password.trim() || !consent}
         >
           Создать аккаунт
         </button>
       </form>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error auth-error">{error}</p>}
     </AuthLayout>
   );
 }
