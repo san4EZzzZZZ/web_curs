@@ -869,6 +869,9 @@ function TasksPage({ token, onLogout }) {
   const [viewMode, setViewMode] = useState("list");
   const [dragTaskId, setDragTaskId] = useState(null);
   const [quickTitle, setQuickTitle] = useState("");
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [modalTitle, setModalTitle] = useState("");
+  const [modalDescription, setModalDescription] = useState("");
   const [timeRailWidth, setTimeRailWidth] = useState(300);
   const resizeStartXRef = useRef(0);
   const resizeStartWidthRef = useRef(300);
@@ -961,6 +964,30 @@ function TasksPage({ token, onLogout }) {
     }
   }
 
+  async function createTaskFromModal() {
+    const title = modalTitle.trim();
+    if (!title) return;
+    setError("");
+    try {
+      await authRequest("/tasks", token, {
+        method: "POST",
+        body: JSON.stringify({
+          title,
+          description: modalDescription.trim() || null,
+          status: "todo",
+          priority: "medium",
+          due_date: null,
+        }),
+      });
+      setModalTitle("");
+      setModalDescription("");
+      setShowCreateModal(false);
+      await loadTasks();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function updateTaskStatus(task, status) {
     try {
       await authRequest(`/tasks/${task.id}`, token, {
@@ -1047,7 +1074,7 @@ function TasksPage({ token, onLogout }) {
   return (
     <main className="workspace" style={{ gridTemplateColumns: `56px minmax(360px, 1fr) ${timeRailWidth}px` }}>
       <aside className="left-rail">
-        <button className="rail-btn" aria-label="Добавить">
+        <button className="rail-btn" aria-label="Добавить" onClick={() => setShowCreateModal(true)}>
           <svg className="rail-plus-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
             <circle cx="12" cy="12" r="8.5" className="rail-plus-bg" />
             <path d="M12 8v8M8 12h8" className="rail-plus-mark" fill="none" strokeWidth="2" strokeLinecap="round" />
@@ -1227,6 +1254,94 @@ function TasksPage({ token, onLogout }) {
           );
         })}
       </aside>
+
+      {showCreateModal && (
+        <div className="task-modal-overlay" onClick={() => setShowCreateModal(false)}>
+          <section className="task-modal" onClick={(event) => event.stopPropagation()}>
+            <header className="task-modal-head">
+              <p>Новая задача</p>
+              <button type="button" className="task-modal-close" onClick={() => setShowCreateModal(false)}>
+                ✕
+              </button>
+            </header>
+            <div className="task-modal-content">
+              <div className="task-modal-body">
+                <input
+                  type="text"
+                  className="task-modal-title"
+                  placeholder="Название задачи"
+                  value={modalTitle}
+                  onChange={(e) => setModalTitle(e.target.value)}
+                  maxLength={255}
+                />
+
+                <label className="task-modal-label task-modal-label-with-icon">
+                  <span className="task-modal-label-icon" aria-hidden="true">☰</span>
+                  Описание
+                </label>
+                <textarea
+                  className="task-modal-textarea"
+                  placeholder="Введите текст"
+                  value={modalDescription}
+                  onChange={(e) => setModalDescription(e.target.value)}
+                />
+
+                <div className="task-modal-files">
+                  <p className="task-modal-files-title">📎 Файлы</p>
+                  <button type="button" className="task-modal-file-add">＋ Добавить файл</button>
+                </div>
+              </div>
+
+              <aside className="task-modal-side">
+                <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Исполнитель" title="Исполнитель">
+                  <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                    <circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                    <path
+                      d="M5 19c.7-3 3.1-4.8 7-4.8s6.3 1.8 7 4.8"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+                <button type="button" className="task-modal-side-btn quick-action-btn quick-action-btn-active" aria-label="Дата" title="Дата">
+                  <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                    <rect x="4" y="6.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+                    <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
+                    <path d="M8 4v4M16 4v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                </button>
+                <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Проект" title="Проект">
+                  <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                    <path d="M4 8h6l2 2h8v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                  </svg>
+                </button>
+                <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Метки" title="Метки">
+                  <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                    <path d="M20 13l-7 7-9-9V4h7Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                    <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" />
+                  </svg>
+                </button>
+                <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Цвет" title="Цвет">
+                  <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                    <path d="M12 4c3.5 4.1 5.2 6.8 5.2 9a5.2 5.2 0 1 1-10.4 0c0-2.2 1.7-4.9 5.2-9Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                  </svg>
+                </button>
+
+                <div className="task-modal-actions">
+                  <button type="button" className="task-modal-btn task-modal-cancel" onClick={() => setShowCreateModal(false)}>
+                    ✕
+                  </button>
+                  <button type="button" className="task-modal-btn task-modal-submit" onClick={createTaskFromModal} disabled={!modalTitle.trim()}>
+                    ✓
+                  </button>
+                </div>
+              </aside>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }

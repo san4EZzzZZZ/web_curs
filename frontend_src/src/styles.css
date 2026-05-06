@@ -1069,3 +1069,197 @@ textarea {
     grid-template-columns: 56px minmax(360px, 1fr) 220px;
   }
 }
+
+.task-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(24, 21, 17, 0.42);
+  backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+  z-index: 40;
+}
+
+.task-modal {
+  width: min(1050px, calc(100vw - 80px));
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--ink);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.task-modal-head {
+  min-height: 56px;
+  padding: 0 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+
+.task-modal-head p {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.task-modal-close {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.6rem;
+  cursor: pointer;
+}
+
+.task-modal-body {
+  padding: 20px 22px 24px;
+}
+
+.task-modal-content {
+  display: grid;
+  grid-template-columns: 1fr 92px;
+  min-height: 470px;
+}
+
+.task-modal-body {
+  border-right: 1px solid var(--line);
+}
+
+.task-modal-title,
+.task-modal-textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 10px;
+}
+
+.task-modal-title {
+  font-size: 1.9rem;
+  font-weight: 700;
+  padding: 8px 12px;
+}
+
+.task-modal-label {
+  display: block;
+  margin: 18px 0 8px;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.task-modal-label-with-icon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.task-modal-label-icon {
+  color: var(--muted);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.task-modal-textarea {
+  min-height: 100px;
+  resize: vertical;
+  padding: 12px;
+  font-size: 1rem;
+}
+
+.task-modal-files {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 12px;
+}
+
+.task-modal-files-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 1.02rem;
+  font-weight: 700;
+}
+
+.task-modal-file-add {
+  width: fit-content;
+  border: 0;
+  background: transparent;
+  color: #ff6f3c;
+  font-size: 1.06rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+}
+
+.task-modal-side {
+  background: #f3ecdf;
+  padding: 16px 0 14px;
+  display: grid;
+  justify-items: center;
+  grid-auto-rows: min-content;
+  gap: 12px;
+}
+
+.task-modal-side-btn {
+  width: 42px;
+  height: 42px;
+}
+
+.task-modal-actions {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 24px;
+}
+
+.task-modal-btn {
+  width: 42px;
+  height: 42px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+.task-modal-cancel {
+  background: #3a4153;
+  color: #d2d8ea;
+}
+
+.task-modal-submit {
+  background: #ff6f3c;
+  color: #fff;
+}
+
+@media (max-width: 860px) {
+  .task-modal {
+    width: min(96vw, 760px);
+  }
+
+  .task-modal-content {
+    grid-template-columns: 1fr;
+  }
+
+  .task-modal-body {
+    border-right: 0;
+    border-bottom: 1px solid #343a4a;
+  }
+
+  .task-modal-side {
+    grid-template-columns: repeat(7, min-content);
+    grid-auto-rows: unset;
+    justify-content: center;
+    padding: 12px;
+  }
+
+  .task-modal-actions {
+    margin-top: 0;
+    padding-top: 0;
+    flex-direction: row;
+  }
+}
