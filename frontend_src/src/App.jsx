@@ -172,13 +172,21 @@ async function request(path, options = {}) {
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (response.status === 401) {
+      localStorage.removeItem(STORAGE_KEY);
+      window.location.assign("/login");
+    }
     throw new Error(formatApiError(payload.detail) || `HTTP ${response.status}`);
   }
   return payload;
 }
 
 async function authRequest(path, token, options = {}) {
-  if (!token) throw new Error("Нужна авторизация");
+  if (!token) {
+    localStorage.removeItem(STORAGE_KEY);
+    window.location.assign("/login");
+    throw new Error("Нужна авторизация");
+  }
   return request(path, {
     ...options,
     headers: {
@@ -189,7 +197,11 @@ async function authRequest(path, token, options = {}) {
 }
 
 async function authRequestForm(path, token, formData, options = {}) {
-  if (!token) throw new Error("Нужна авторизация");
+  if (!token) {
+    localStorage.removeItem(STORAGE_KEY);
+    window.location.assign("/login");
+    throw new Error("Нужна авторизация");
+  }
   const response = await fetch(path, {
     method: options.method || "POST",
     body: formData,
@@ -200,6 +212,10 @@ async function authRequestForm(path, token, formData, options = {}) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (response.status === 401) {
+      localStorage.removeItem(STORAGE_KEY);
+      window.location.assign("/login");
+    }
     throw new Error(formatApiError(payload.detail) || `HTTP ${response.status}`);
   }
   return payload;
