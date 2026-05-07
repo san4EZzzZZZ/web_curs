@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException, status
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.board import Board
 from app.models.board_card import BoardCard
@@ -27,15 +28,32 @@ class BoardService:
     def __init__(self, session: AsyncSession):
         self.session = session
 
+    async def _get_column(self, *, column_id: int, user_id: int) -> BoardColumn:
+        result = await self.session.execute(
+            select(BoardColumn)
+            .options(selectinload(BoardColumn.cards))
+            .join(Board, Board.id == BoardColumn.board_id)
+            .where(BoardColumn.id == column_id, Board.user_id == user_id)
+        )
+        column = result.scalar_one_or_none()
+        if column is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Column not found")
+        return column
+
     async def list_boards(self, *, user_id: int) -> list[Board]:
         result = await self.session.execute(
-            select(Board).where(Board.user_id == user_id).order_by(Board.id.desc())
+            select(Board)
+            .options(selectinload(Board.columns).selectinload(BoardColumn.cards))
+            .where(Board.user_id == user_id)
+            .order_by(Board.id.desc())
         )
         return list(result.scalars().all())
 
     async def get_board(self, *, board_id: int, user_id: int) -> Board:
         result = await self.session.execute(
-            select(Board).where(Board.id == board_id, Board.user_id == user_id)
+            select(Board)
+            .options(selectinload(Board.columns).selectinload(BoardColumn.cards))
+            .where(Board.id == board_id, Board.user_id == user_id)
         )
         board = result.scalar_one_or_none()
         if board is None:
@@ -53,7 +71,8 @@ class BoardService:
                 self.session.add(BoardColumn(board_id=board.id, title=title, position=idx))
 
         await self.session.commit()
-        await self.session.refresh(board)
+        # Re-load with relationships for response serialization.
+        board = await self.get_board(board_id=board.id, user_id=user_id)
         return board
 
     async def update_board(self, *, board_id: int, payload: BoardUpdate, user_id: int) -> Board:
@@ -82,18 +101,10 @@ class BoardService:
         column = BoardColumn(board_id=board_id, title=payload.title.strip(), position=pos)
         self.session.add(column)
         await self.session.commit()
-        await self.session.refresh(column)
-        return column
+        return await self._get_column(column_id=column.id, user_id=user_id)
 
     async def update_column(self, *, column_id: int, payload: BoardColumnUpdate, user_id: int) -> BoardColumn:
-        result = await self.session.execute(
-            select(BoardColumn).join(Board, Board.id == BoardColumn.board_id).where(
-                BoardColumn.id == column_id, Board.user_id == user_id
-            )
-        )
-        column = result.scalar_one_or_none()
-        if column is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Column not found")
+        column = await self._get_column(column_id=column_id, user_id=user_id)
 
         data = payload.model_dump(exclude_unset=True)
         if "title" in data and data["title"] is not None:
@@ -102,18 +113,10 @@ class BoardService:
             column.position = int(data["position"])
 
         await self.session.commit()
-        await self.session.refresh(column)
-        return column
+        return await self._get_column(column_id=column_id, user_id=user_id)
 
     async def delete_column(self, *, column_id: int, user_id: int) -> None:
-        result = await self.session.execute(
-            select(BoardColumn).join(Board, Board.id == BoardColumn.board_id).where(
-                BoardColumn.id == column_id, Board.user_id == user_id
-            )
-        )
-        column = result.scalar_one_or_none()
-        if column is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Column not found")
+        column = await self._get_column(column_id=column_id, user_id=user_id)
         await self.session.delete(column)
         await self.session.commit()
 
@@ -193,4 +196,3 @@ class BoardService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Card not found")
         await self.session.delete(card)
         await self.session.commit()
-

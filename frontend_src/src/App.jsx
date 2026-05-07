@@ -1089,7 +1089,7 @@ function TasksPage({ token, onLogout }) {
   const [showAddBoardModal, setShowAddBoardModal] = useState(false);
   const [boardForm, setBoardForm] = useState({ name: "" });
   const [boardFormError, setBoardFormError] = useState("");
-  const [toast, setToast] = useState(null);
+  const [toast, setToast] = useState(null); // { message: string }
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -1531,6 +1531,10 @@ function TasksPage({ token, onLogout }) {
     return () => window.clearTimeout(timeoutId);
   }, [toast]);
 
+  function notify(message) {
+    setToast({ message });
+  }
+
   function handleCalendarSelect(date) {
     const normalized = startOfDay(date);
     setSelectedDate(normalized);
@@ -1872,7 +1876,7 @@ function TasksPage({ token, onLogout }) {
       setModalFiles([]);
       setShowCreateModal(false);
       setCurrentSection("tasks");
-      setToast({ sectionLabel: modalMode === "scheduled" ? "Сегодня" : "Входящие" });
+      setToast({ message: modalMode === "scheduled" ? "Задача добавлена в расписание" : "Задача добавлена во «Входящие»" });
       await loadTasks();
     } catch (err) {
       setError(err.message);
@@ -2744,7 +2748,13 @@ function TasksPage({ token, onLogout }) {
           />
           {quickTitle.trim() && (
             <div className="quick-add-actions">
-              <button type="button" className="quick-action-btn" aria-label="Исполнитель" title="Исполнитель">
+              <button
+                type="button"
+                className="quick-action-btn"
+                aria-label="Исполнитель"
+                title="Исполнитель"
+                onClick={() => notify("Назначение исполнителя пока не реализовано")}
+              >
                 <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="2" />
                   <path
@@ -2756,14 +2766,30 @@ function TasksPage({ token, onLogout }) {
                   />
                 </svg>
               </button>
-              <button type="button" className="quick-action-btn quick-action-btn-active" aria-label="Дата" title="Дата">
+              <button
+                type="button"
+                className="quick-action-btn quick-action-btn-active"
+                aria-label="Дата"
+                title="Дата"
+                onClick={() => {
+                  setModalMode("scheduled");
+                  const base = selectedDate ? startOfDay(selectedDate) : todayDate;
+                  const startAt = new Date(base);
+                  startAt.setHours(9, 0, 0, 0);
+                  const endAt = new Date(base);
+                  endAt.setHours(10, 0, 0, 0);
+                  setModalStartAt(toDateTimeLocalValue(startAt));
+                  setModalEndAt(toDateTimeLocalValue(endAt));
+                  setShowCreateModal(true);
+                }}
+              >
                 <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <rect x="4" y="6.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
                   <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
                   <path d="M8 4v4M16 4v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                 </svg>
               </button>
-              <button type="button" className="quick-action-btn" aria-label="Повтор" title="Повтор">
+              <button type="button" className="quick-action-btn" aria-label="Повтор" title="Повтор" onClick={() => notify("Повторы пока не реализованы")}>
                 <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <path
                     d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"
@@ -2775,18 +2801,18 @@ function TasksPage({ token, onLogout }) {
                   />
                 </svg>
               </button>
-              <button type="button" className="quick-action-btn" aria-label="Проект" title="Проект">
+              <button type="button" className="quick-action-btn" aria-label="Проект" title="Проект" onClick={() => notify("Проекты пока не реализованы")}>
                 <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <path d="M4 8h6l2 2h8v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                 </svg>
               </button>
-              <button type="button" className="quick-action-btn" aria-label="Метки" title="Метки">
+              <button type="button" className="quick-action-btn" aria-label="Метки" title="Метки" onClick={() => notify("Метки пока не реализованы")}>
                 <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <path d="M20 13l-7 7-9-9V4h7Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                   <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" />
                 </svg>
               </button>
-              <button type="button" className="quick-action-btn" aria-label="Цвет" title="Цвет">
+              <button type="button" className="quick-action-btn" aria-label="Цвет" title="Цвет" onClick={() => notify("Цвета пока не реализованы")}>
                 <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <path d="M12 4c3.5 4.1 5.2 6.8 5.2 9a5.2 5.2 0 1 1-10.4 0c0-2.2 1.7-4.9 5.2-9Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                 </svg>
@@ -2854,10 +2880,10 @@ function TasksPage({ token, onLogout }) {
                         </div>
                       )}
                     </div>
-                    <button type="button" className="quick-action-btn" title="Дата">📅</button>
-                    <button type="button" className="quick-action-btn" title="Метки">🏷</button>
-                    <button type="button" className="quick-action-btn" title="Цвет">💧</button>
-                    <button type="button" className="quick-action-btn" title="Файлы">📎</button>
+                    <button type="button" className="quick-action-btn" title="Дата" onClick={() => notify("Редактирование даты задачи пока не реализовано")}>📅</button>
+                    <button type="button" className="quick-action-btn" title="Метки" onClick={() => notify("Метки пока не реализованы")}>🏷</button>
+                    <button type="button" className="quick-action-btn" title="Цвет" onClick={() => notify("Цвета пока не реализованы")}>💧</button>
+                    <button type="button" className="quick-action-btn" title="Файлы" onClick={() => notify("Файлы доступны при создании во «Входящие»")}>📎</button>
                   </div>
                 </article>
               ))}
@@ -3349,7 +3375,13 @@ function TasksPage({ token, onLogout }) {
               <aside className="task-modal-side">
                 {modalMode !== "scheduled" && (
                   <>
-                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Исполнитель" title="Исполнитель">
+                    <button
+                      type="button"
+                      className="task-modal-side-btn quick-action-btn"
+                      aria-label="Исполнитель"
+                      title="Исполнитель"
+                      onClick={() => notify("Назначение исполнителя пока не реализовано")}
+                    >
                       <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                         <circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="2" />
                         <path
@@ -3361,25 +3393,40 @@ function TasksPage({ token, onLogout }) {
                         />
                       </svg>
                     </button>
-                    <button type="button" className="task-modal-side-btn quick-action-btn quick-action-btn-active" aria-label="Дата" title="Дата">
+                    <button
+                      type="button"
+                      className="task-modal-side-btn quick-action-btn quick-action-btn-active"
+                      aria-label="Дата"
+                      title="Дата"
+                      onClick={() => {
+                        setModalMode("scheduled");
+                        const base = selectedDate ? startOfDay(selectedDate) : todayDate;
+                        const startAt = new Date(base);
+                        startAt.setHours(9, 0, 0, 0);
+                        const endAt = new Date(base);
+                        endAt.setHours(10, 0, 0, 0);
+                        setModalStartAt(toDateTimeLocalValue(startAt));
+                        setModalEndAt(toDateTimeLocalValue(endAt));
+                      }}
+                    >
                       <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                         <rect x="4" y="6.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
                         <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
                         <path d="M8 4v4M16 4v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                       </svg>
                     </button>
-                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Проект" title="Проект">
+                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Проект" title="Проект" onClick={() => notify("Проекты пока не реализованы")}>
                       <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                         <path d="M4 8h6l2 2h8v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                       </svg>
                     </button>
-                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Метки" title="Метки">
+                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Метки" title="Метки" onClick={() => notify("Метки пока не реализованы")}>
                       <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                         <path d="M20 13l-7 7-9-9V4h7Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                         <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" />
                       </svg>
                     </button>
-                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Цвет" title="Цвет">
+                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Цвет" title="Цвет" onClick={() => notify("Цвета пока не реализованы")}>
                       <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                         <path d="M12 4c3.5 4.1 5.2 6.8 5.2 9a5.2 5.2 0 1 1-10.4 0c0-2.2 1.7-4.9 5.2-9Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                       </svg>
@@ -3685,9 +3732,7 @@ function TasksPage({ token, onLogout }) {
 
       {toast && (
         <div className="toast" role="status" aria-live="polite">
-          <span>
-            Задача добавлена в раздел <span className="toast-accent">«{toast.sectionLabel}»</span>
-          </span>
+          <span>{toast.message}</span>
           <button type="button" className="toast-close" aria-label="Закрыть уведомление" onClick={() => setToast(null)}>
             ×
           </button>
