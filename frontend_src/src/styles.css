@@ -1816,6 +1816,15 @@ textarea {
   margin-top: 10px;
 }
 
+.team-notice {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 111, 60, 0.12);
+  color: #6a331c;
+  font-weight: 800;
+}
+
 .team-search {
   width: min(500px, 100%);
   border: 1px solid var(--line);

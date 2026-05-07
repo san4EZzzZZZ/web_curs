@@ -5,7 +5,12 @@ from app.api.deps import get_current_user
 from app.db.database import get_db_session
 from app.models.user import User
 from app.schemas.employee import EmployeeCreate, EmployeeMembershipUpdate, EmployeeRead, EmployeeUpdate
+from app.services.auth_service import AuthService
 from app.services.employee_service import EmployeeService
+from sqlalchemy import select
+from app.core.config import get_settings
+
+settings = get_settings()
 
 router = APIRouter(prefix="/employees", tags=["Employees"])
 
@@ -42,6 +47,26 @@ async def create_employee(
         full_name=payload.full_name,
         email=payload.email,
     )
+
+    invitation_sent = False
+    existing_user = await session.execute(select(User).where(User.email == employee.email))
+    if existing_user.scalar_one_or_none() is None:
+        auth = AuthService(session)
+        raw_token = await auth.create_invite(
+            inviter_user_id=current_user.id,
+            email=employee.email,
+            full_name=employee.full_name,
+        )
+        base_url = auth._resolve_frontend_base_url(None)
+        invite_link = f"{base_url}/register?invite={raw_token}"
+        auth.send_invite_email(
+            employee.email,
+            employee.full_name,
+            invite_link,
+            expires_hours=settings.reset_token_expire_hours,
+        )
+        invitation_sent = True
+
     return EmployeeRead(
         id=employee.id,
         full_name=employee.full_name,
@@ -49,6 +74,7 @@ async def create_employee(
         department_id=department.id,
         department_name=department.name,
         role="member",
+        invitation_sent=invitation_sent,
     )
 
 

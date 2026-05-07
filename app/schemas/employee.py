@@ -17,6 +17,7 @@ class EmployeeRead(BaseModel):
     role: str
     is_online: bool = False
     last_seen_at: datetime | None = None
+    invitation_sent: bool = False
 
 
 class EmployeeUpdate(BaseModel):

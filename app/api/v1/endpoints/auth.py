@@ -17,6 +17,7 @@ from app.schemas.auth import (
     UserRead,
     UserUpdate,
 )
+from app.schemas.invite import InviteRegisterRequest, InviteResolveResponse
 from app.services.auth_service import AuthService
 from app.models.employee import Employee
 from sqlalchemy import select
@@ -99,3 +100,26 @@ async def update_me(
     await session.commit()
     await session.refresh(current_user)
     return UserRead.model_validate(current_user)
+
+
+@router.get("/invites/resolve", response_model=InviteResolveResponse)
+async def resolve_invite(
+    token: str,
+    session: AsyncSession = Depends(get_db_session),
+) -> InviteResolveResponse:
+    service = AuthService(session)
+    record = await service.resolve_invite(token)
+    return InviteResolveResponse(email=record.email, full_name=record.full_name or "")
+
+
+@router.post("/invites/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+async def register_from_invite(
+    payload: InviteRegisterRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> TokenResponse:
+    service = AuthService(session)
+    return await service.register_from_invite(
+        token=payload.token,
+        password=payload.password,
+        marketing_consent=payload.marketing_consent,
+    )

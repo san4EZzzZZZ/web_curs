@@ -790,6 +790,7 @@ function LoginPage({ onAuth }) {
 function RegisterPage({ onAuth }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const inviteToken = searchParams.get("invite") || "";
   const [email, setEmail] = useState(searchParams.get("email") || "");
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
@@ -798,6 +799,25 @@ function RegisterPage({ onAuth }) {
   const [error, setError] = useState("");
   const [nameError, setNameError] = useState("");
   const [passwordError, setPasswordError] = useState("");
+  const [inviteResolved, setInviteResolved] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function resolveInvite() {
+      if (!inviteToken) return;
+      try {
+        const data = await request(`/auth/invites/resolve?token=${encodeURIComponent(inviteToken)}`, { method: "GET" });
+        if (!active) return;
+        setEmail(String(data.email || ""));
+        setFullName(String(data.full_name || ""));
+        setInviteResolved(true);
+      } catch (err) {
+        if (active) setError(err.message);
+      }
+    }
+    resolveInvite();
+    return () => { active = false; };
+  }, [inviteToken]);
 
   async function submit(event) {
     event.preventDefault();
@@ -816,15 +836,24 @@ function RegisterPage({ onAuth }) {
     }
 
     try {
-      const data = await request("/auth/register", {
-        method: "POST",
-        body: JSON.stringify({
-          email,
-          full_name: fullName.trim(),
-          marketing_consent: consent,
-          password,
-        }),
-      });
+      const data = inviteToken
+        ? await request("/auth/invites/register", {
+          method: "POST",
+          body: JSON.stringify({
+            token: inviteToken,
+            marketing_consent: consent,
+            password,
+          }),
+        })
+        : await request("/auth/register", {
+          method: "POST",
+          body: JSON.stringify({
+            email,
+            full_name: fullName.trim(),
+            marketing_consent: consent,
+            password,
+          }),
+        });
       onAuth(data.access_token);
       navigate("/app");
     } catch (err) {
@@ -874,6 +903,7 @@ function RegisterPage({ onAuth }) {
               if (nameError) setNameError("");
             }}
             required
+            disabled={Boolean(inviteToken) && inviteResolved}
           />
         </label>
         {nameError && <p className="error auth-error name-error">{nameError}</p>}
@@ -1031,6 +1061,7 @@ function TasksPage({ token, onLogout }) {
   const timeRailRef = useRef(null);
   const assigneeMenuRef = useRef(null);
   const [teamSearch, setTeamSearch] = useState("");
+  const [teamNotice, setTeamNotice] = useState("");
   const [departments, setDepartments] = useState([]);
   const [selectedDepartmentId, setSelectedDepartmentId] = useState("all"); // "all" | department id (string)
   const [defaultDepartmentId, setDefaultDepartmentId] = useState(null);
@@ -1566,6 +1597,10 @@ function TasksPage({ token, onLogout }) {
         method: "POST",
         body: JSON.stringify({ full_name: fullName, email }),
       });
+      if (created?.invitation_sent) {
+        setTeamNotice("Приглашение для регистрации отправлено на указанную почту.");
+        window.setTimeout(() => setTeamNotice(""), 4500);
+      }
       setTeamMembers((prev) => {
         const owner = prev.find((member) => member.role === "owner");
         const others = prev.filter((member) => member.role !== "owner");
@@ -2366,6 +2401,7 @@ function TasksPage({ token, onLogout }) {
                 />
               </label>
             </div>
+            {teamNotice && <p className="team-notice">{teamNotice}</p>}
 
             {filteredTeamMembers.map((member) => (
               <article

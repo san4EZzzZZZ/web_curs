@@ -38,3 +38,8 @@ def create_access_token(user_id: int, expires_minutes: int = 60) -> str:
 def hash_reset_token(raw_token: str) -> str:
     salted = f"{raw_token}:{settings.reset_token_secret}"
     return sha256(salted.encode("utf-8")).hexdigest()
+
+
+def hash_invite_token(raw_token: str) -> str:
+    salted = f"invite:{raw_token}:{settings.reset_token_secret}"
+    return sha256(salted.encode("utf-8")).hexdigest()

@@ -8,7 +8,7 @@ from sqlalchemy import text
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.db.database import Base, engine
-from app.models import Department, Employee, EmployeeDepartment, Task, TaskFile, User
+from app.models import Department, Employee, EmployeeDepartment, InviteToken, Task, TaskFile, User
 
 settings = get_settings()
 
@@ -16,7 +16,10 @@ app = FastAPI(title=settings.app_name, debug=settings.debug)
 app.include_router(api_router)
 
 frontend_dir = Path(__file__).parent / "frontend"
-app.mount("/frontend", StaticFiles(directory=frontend_dir), name="frontend")
+# Serve built assets under the frontend base path.
+assets_dir = frontend_dir / "assets"
+if assets_dir.exists():
+    app.mount("/frontend/assets", StaticFiles(directory=assets_dir), name="frontend-assets")
 
 
 @app.on_event("startup")
@@ -46,7 +49,15 @@ async def root() -> FileResponse:
 @app.get("/privacy", include_in_schema=False)
 @app.get("/forgot-password", include_in_schema=False)
 @app.get("/reset-password", include_in_schema=False)
-async def spa_routes() -> FileResponse:
+@app.get("/frontend", include_in_schema=False)
+@app.get("/frontend/", include_in_schema=False)
+@app.get("/frontend/{full_path:path}", include_in_schema=False)
+async def spa_routes(full_path: str = "") -> FileResponse:
+    # If someone requests an asset via /frontend/*, try to serve it directly.
+    if full_path.startswith("assets/"):
+        asset_path = frontend_dir / full_path
+        if asset_path.exists() and asset_path.is_file():
+            return FileResponse(asset_path)
     return frontend_index()
 
 

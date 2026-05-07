@@ -5,6 +5,7 @@ from app.models.user import User
 from app.models.employee import Employee
 from app.models.department import Department
 from app.models.employee_department import EmployeeDepartment
+from app.models.invite_token import InviteToken
 
 __all__ = [
     "User",
@@ -14,4 +15,5 @@ __all__ = [
     "Employee",
     "Department",
     "EmployeeDepartment",
+    "InviteToken",
 ]

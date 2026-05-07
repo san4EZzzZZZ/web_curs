@@ -9,7 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.security import create_access_token, hash_password, hash_reset_token, verify_password
+from app.core.security import create_access_token, hash_invite_token, hash_password, hash_reset_token, verify_password
+from app.models.invite_token import InviteToken
 from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
 from app.models.department import Department
@@ -165,6 +166,101 @@ class AuthService:
 
         return TokenResponse(access_token=create_access_token(user.id), user=UserRead.model_validate(user))
 
+    async def create_invite(self, inviter_user_id: int, email: str, full_name: str) -> str:
+        clean_email = (email or "").strip().lower()
+        clean_name = (full_name or "").strip()
+        if not clean_email:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Email обязателен")
+
+        now = datetime.now(timezone.utc)
+        # Invalidate previous active invites for this email.
+        previous = await self.session.execute(
+            select(InviteToken).where(
+                InviteToken.email == clean_email,
+                InviteToken.is_active.is_(True),
+                InviteToken.used_at.is_(None),
+            )
+        )
+        for item in previous.scalars().all():
+            item.is_active = False
+
+        raw_token = token_urlsafe(48)
+        token_hash = hash_invite_token(raw_token)
+        expires_at = now + timedelta(hours=settings.reset_token_expire_hours)
+        record = InviteToken(
+            inviter_user_id=inviter_user_id,
+            email=clean_email,
+            full_name=clean_name,
+            token_hash=token_hash,
+            expires_at=expires_at,
+            is_active=True,
+        )
+        self.session.add(record)
+        await self.session.commit()
+        return raw_token
+
+    async def resolve_invite(self, token: str) -> InviteToken:
+        token_hash = hash_invite_token(token)
+        now = datetime.now(timezone.utc)
+        result = await self.session.execute(select(InviteToken).where(InviteToken.token_hash == token_hash))
+        record = result.scalar_one_or_none()
+        if (
+            record is None
+            or not record.is_active
+            or record.used_at is not None
+            or record.expires_at < now
+        ):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Приглашение недействительно или истекло")
+        return record
+
+    async def register_from_invite(self, token: str, password: str, marketing_consent: bool) -> TokenResponse:
+        invite = await self.resolve_invite(token)
+
+        existing = await self.session.execute(select(User).where(User.email == invite.email))
+        if existing.scalar_one_or_none() is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Пользователь с таким email уже существует")
+
+        user = User(
+            email=invite.email,
+            full_name=(invite.full_name or "").strip(),
+            marketing_consent=marketing_consent,
+            hashed_password=hash_password(password),
+        )
+        self.session.add(user)
+        await self.session.commit()
+        await self.session.refresh(user)
+
+        invite.used_at = datetime.now(timezone.utc)
+        invite.is_active = False
+        await self.session.commit()
+
+        # Default department + owner membership.
+        default_department = Department(user_id=user.id, name="Без отдела", is_default=True)
+        self.session.add(default_department)
+        await self.session.commit()
+        await self.session.refresh(default_department)
+
+        email = (user.email or "").strip().lower()
+        existing_employee = await self.session.execute(select(Employee).where(Employee.email == email))
+        employee = existing_employee.scalar_one_or_none()
+        if employee is None:
+            employee = Employee(email=email, full_name=user.full_name.strip())
+            self.session.add(employee)
+            await self.session.commit()
+            await self.session.refresh(employee)
+
+        self.session.add(
+            EmployeeDepartment(
+                user_id=user.id,
+                employee_id=employee.id,
+                department_id=default_department.id,
+                role="owner",
+            )
+        )
+        await self.session.commit()
+
+        return TokenResponse(access_token=create_access_token(user.id), user=UserRead.model_validate(user))
+
     def _send_reset_email(self, recipient: str, full_name: str, reset_link: str, expires_hours: int) -> None:
         if not settings.smtp_user or not settings.smtp_password:
             return
@@ -196,6 +292,52 @@ class AuthService:
                   </p>
                   <p style="margin:0 0 6px 0;color:#5f584d;">Ссылка действует {expires_hours} часов и работает только один раз.</p>
                   <p style="margin:0;color:#5f584d;">Если вы не запрашивали восстановление, просто проигнорируйте это письмо.</p>
+                </div>
+              </body>
+            </html>
+            """,
+            subtype="html",
+        )
+
+        if settings.smtp_use_ssl:
+            with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=20) as smtp:
+                smtp.login(settings.smtp_user, settings.smtp_password)
+                smtp.send_message(msg)
+        else:
+            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as smtp:
+                smtp.starttls()
+                smtp.login(settings.smtp_user, settings.smtp_password)
+                smtp.send_message(msg)
+
+    def send_invite_email(self, recipient: str, full_name: str, invite_link: str, expires_hours: int) -> None:
+        if not settings.smtp_user or not settings.smtp_password:
+            return
+
+        msg = EmailMessage()
+        msg["Subject"] = "Приглашение в Ticklt"
+        msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_from_email or settings.smtp_user}>"
+        msg["To"] = recipient
+
+        safe_name = full_name.strip() if full_name else "пользователь"
+        msg.set_content(
+            f"Здравствуйте, {safe_name}!\n\n"
+            f"Вас пригласили в Ticklt. Чтобы зарегистрироваться, перейдите по ссылке:\n{invite_link}\n\n"
+            f"Ссылка действует {expires_hours} часов и может быть использована только один раз."
+        )
+        msg.add_alternative(
+            f"""
+            <html>
+              <body style="font-family:Arial,sans-serif;background:#f7f3ec;padding:20px;color:#191510;">
+                <div style="max-width:560px;margin:0 auto;background:#fffaf2;border:1px solid #d7cdbb;border-radius:14px;padding:24px;">
+                  <h2 style="margin:0 0 12px 0;">Приглашение в Ticklt</h2>
+                  <p style="margin:0 0 10px 0;">Здравствуйте, {safe_name}!</p>
+                  <p style="margin:0 0 16px 0;">Нажмите кнопку ниже, чтобы завершить регистрацию.</p>
+                  <p style="margin:0 0 18px 0;">
+                    <a href="{invite_link}" style="display:inline-block;background:#ff6f3c;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700;">
+                      Зарегистрироваться
+                    </a>
+                  </p>
+                  <p style="margin:0;color:#5f584d;">Ссылка действует {expires_hours} часов и работает только один раз.</p>
                 </div>
               </body>
             </html>
