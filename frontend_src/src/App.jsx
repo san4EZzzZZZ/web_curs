@@ -1048,6 +1048,13 @@ function TasksPage({ token, onLogout }) {
   const [currentSection, setCurrentSection] = useState("tasks");
   const [taskView, setTaskView] = useState("today");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [boards, setBoards] = useState([{ id: "default", name: "Как работают доски" }]);
+  const [activeBoardId, setActiveBoardId] = useState("default");
+  const [isEditingBoardName, setIsEditingBoardName] = useState(false);
+  const [boardNameDraft, setBoardNameDraft] = useState("Как работают доски");
+  const [showAddBoardModal, setShowAddBoardModal] = useState(false);
+  const [boardForm, setBoardForm] = useState({ name: "" });
+  const [boardFormError, setBoardFormError] = useState("");
   const [toast, setToast] = useState(null);
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
@@ -1813,8 +1820,46 @@ function TasksPage({ token, onLogout }) {
     return () => clearInterval(intervalId);
   }, []);
 
-  const showTimeRail = currentSection !== "calendar" && currentSection !== "team";
-  const boardTitle = currentSection === "team" ? "Сотрудники" : taskTitle;
+  const showTimeRail = currentSection !== "calendar" && currentSection !== "team" && currentSection !== "boards";
+  const activeBoard = useMemo(
+    () => boards.find((b) => b.id === activeBoardId) || boards[0],
+    [boards, activeBoardId],
+  );
+  const boardTitle = currentSection === "team"
+    ? "Сотрудники"
+    : (currentSection === "boards" ? (activeBoard?.name || "Доска") : taskTitle);
+
+  useEffect(() => {
+    if (currentSection !== "boards") return;
+    setBoardNameDraft(activeBoard?.name || "");
+  }, [currentSection, activeBoardId, activeBoard?.name]);
+
+  function openAddBoardModal() {
+    setBoardForm({ name: "" });
+    setBoardFormError("");
+    setShowAddBoardModal(true);
+  }
+
+  function addBoard(event) {
+    event.preventDefault();
+    const name = boardForm.name.trim();
+    if (!name) {
+      setBoardFormError("Введите название доски");
+      return;
+    }
+    const id = `b_${Date.now()}`;
+    setBoards((prev) => [...prev, { id, name }]);
+    setActiveBoardId(id);
+    setShowAddBoardModal(false);
+    setIsEditingBoardName(false);
+  }
+
+  function saveBoardName() {
+    const next = boardNameDraft.trim();
+    if (!next) return;
+    setBoards((prev) => prev.map((b) => (b.id === activeBoardId ? { ...b, name: next } : b)));
+    setIsEditingBoardName(false);
+  }
 
   return (
     <main
@@ -1995,6 +2040,40 @@ function TasksPage({ token, onLogout }) {
               ))}
             </div>
           </div>
+        ) : currentSection === "boards" ? (
+          <div className="boards-nav">
+            <div className="boards-nav-head">
+              <h3>Мои доски</h3>
+              <button
+                type="button"
+                className="boards-add-btn"
+                aria-label="Добавить доску"
+                onClick={openAddBoardModal}
+              >
+                <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+                </svg>
+              </button>
+            </div>
+            <div className="boards-nav-list">
+              {boards.map((board) => (
+                <button
+                  key={board.id}
+                  type="button"
+                  className={`boards-nav-item ${board.id === activeBoardId ? "boards-nav-item-active" : ""}`}
+                  onClick={() => setActiveBoardId(board.id)}
+                >
+                  <span className="boards-nav-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" role="img" focusable="false" aria-hidden="true">
+                      <rect x="5" y="6" width="6" height="12" rx="1.6" />
+                      <rect x="13" y="6" width="6" height="12" rx="1.6" />
+                    </svg>
+                  </span>
+                  {board.name}
+                </button>
+              ))}
+            </div>
+          </div>
         ) : (
         <>
           <div className="side-nav-head">
@@ -2117,6 +2196,36 @@ function TasksPage({ token, onLogout }) {
                 <button type="button" className="month-arrow">›</button>
                 <h1>{monthTitle}</h1>
               </div>
+            ) : currentSection === "boards" ? (
+              isEditingBoardName ? (
+                <input
+                  autoFocus
+                  className="board-title-input"
+                  value={boardNameDraft}
+                  onChange={(event) => setBoardNameDraft(event.target.value)}
+                  onBlur={saveBoardName}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      saveBoardName();
+                    }
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      setIsEditingBoardName(false);
+                      setBoardNameDraft(activeBoard?.name || "");
+                    }
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="board-title-edit"
+                  onClick={() => setIsEditingBoardName(true)}
+                  title="Редактировать название доски"
+                >
+                  {boardTitle}
+                </button>
+              )
             ) : (
               <h1>{boardTitle}</h1>
             )}
@@ -2131,7 +2240,7 @@ function TasksPage({ token, onLogout }) {
                 </svg>
                 Добавить сотрудника
               </button>
-            ) : (
+            ) : currentSection === "boards" ? null : (
               <>
                 <button className="tool-btn tool-icon-btn" type="button" aria-label="Фильтр" title="Фильтр">
                   <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
@@ -2787,6 +2896,34 @@ function TasksPage({ token, onLogout }) {
                 />
               </label>
               {departmentFormError && <p className="error auth-error">{departmentFormError}</p>}
+              <div className="department-modal-actions">
+                <button type="submit" className="btn btn-accent btn-continue">Сохранить</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {showAddBoardModal && (
+        <div className="task-modal-overlay" onClick={() => setShowAddBoardModal(false)}>
+          <section className="department-modal" onClick={(event) => event.stopPropagation()}>
+            <header className="department-modal-head">
+              <p>Добавить доску</p>
+              <button type="button" className="task-modal-close" onClick={() => setShowAddBoardModal(false)}>
+                ✕
+              </button>
+            </header>
+            <form className="department-modal-body" onSubmit={addBoard}>
+              <label className="department-modal-field">
+                <input
+                  type="text"
+                  placeholder="Введите название доски"
+                  value={boardForm.name}
+                  maxLength={120}
+                  onChange={(event) => setBoardForm({ name: event.target.value })}
+                />
+              </label>
+              {boardFormError && <p className="error auth-error">{boardFormError}</p>}
               <div className="department-modal-actions">
                 <button type="submit" className="btn btn-accent btn-continue">Сохранить</button>
               </div>
