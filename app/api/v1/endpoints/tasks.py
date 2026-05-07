@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -18,6 +18,24 @@ async def create_task(
 ) -> TaskRead:
     service = TaskService(session)
     task = await service.create_task(payload=payload, user_id=current_user.id)
+    return TaskRead.model_validate(task)
+
+
+@router.post("/inbox", response_model=TaskRead, status_code=status.HTTP_201_CREATED)
+async def create_inbox_task(
+    title: str = Form(...),
+    description: str = Form(default=""),
+    files: list[UploadFile] = File(default=[]),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+) -> TaskRead:
+    service = TaskService(session)
+    task = await service.create_inbox_task(
+        title=title.strip(),
+        description=description.strip() or None,
+        user_id=current_user.id,
+        files=files,
+    )
     return TaskRead.model_validate(task)
 
 

@@ -165,6 +165,23 @@ async function authRequest(path, token, options = {}) {
   });
 }
 
+async function authRequestForm(path, token, formData, options = {}) {
+  if (!token) throw new Error("Нужна авторизация");
+  const response = await fetch(path, {
+    method: options.method || "POST",
+    body: formData,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(options.headers || {}),
+    },
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(formatApiError(payload.detail) || `HTTP ${response.status}`);
+  }
+  return payload;
+}
+
 function AuthLayout({ title, subtitle, children, showSocial = true, showBack = false, onBack }) {
   return (
     <main className="auth-shell">
@@ -872,6 +889,7 @@ function TasksPage({ token, onLogout }) {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [modalTitle, setModalTitle] = useState("");
   const [modalDescription, setModalDescription] = useState("");
+  const [modalFiles, setModalFiles] = useState([]);
   const [timeRailWidth, setTimeRailWidth] = useState(300);
   const [isTimeRailOpen, setIsTimeRailOpen] = useState(true);
   const [isNavOpen, setIsNavOpen] = useState(false);
@@ -997,19 +1015,16 @@ function TasksPage({ token, onLogout }) {
     if (!title) return;
     setError("");
     try {
-      await authRequest("/tasks", token, {
-        method: "POST",
-        body: JSON.stringify({
-          title,
-          description: modalDescription.trim() || null,
-          status: "todo",
-          priority: "medium",
-          due_date: null,
-        }),
-      });
+      const formData = new FormData();
+      formData.append("title", title);
+      formData.append("description", modalDescription.trim());
+      modalFiles.forEach((file) => formData.append("files", file));
+      await authRequestForm("/tasks/inbox", token, formData, { method: "POST" });
       setModalTitle("");
       setModalDescription("");
+      setModalFiles([]);
       setShowCreateModal(false);
+      setCurrentSection("tasks");
       await loadTasks();
     } catch (err) {
       setError(err.message);
@@ -1451,6 +1466,34 @@ function TasksPage({ token, onLogout }) {
 
         {currentSection === "tasks" && error && <p className="error auth-error">{error}</p>}
 
+        {currentSection === "tasks" && (
+          <section className="inbox-list">
+            {tasks
+              .filter((task) => task.section === "inbox" || task.is_favorite)
+              .map((task) => (
+                <article key={task.id} className="inbox-item">
+                  <div className="inbox-item-main">
+                    <label className="inbox-checkbox">
+                      <input type="checkbox" />
+                      <span />
+                    </label>
+                    <div className="inbox-text">
+                      <p>{task.title}</p>
+                      <small>{task.description || " "}</small>
+                    </div>
+                  </div>
+                  <div className="inbox-item-actions">
+                    <button type="button" className="quick-action-btn" title="Исполнитель">👤</button>
+                    <button type="button" className="quick-action-btn" title="Дата">📅</button>
+                    <button type="button" className="quick-action-btn" title="Метки">🏷</button>
+                    <button type="button" className="quick-action-btn" title="Цвет">💧</button>
+                    <button type="button" className="quick-action-btn" title="Файлы">📎</button>
+                  </div>
+                </article>
+              ))}
+          </section>
+        )}
+
         {currentSection === "calendar" && (
           <section className="month-calendar">
             <div className="month-grid-head">
@@ -1571,7 +1614,7 @@ function TasksPage({ token, onLogout }) {
           </section>
         )}
 
-        {currentSection === "tasks" && (!tasks.length ? (
+        {currentSection === "tasks_legacy" && (!tasks.length ? (
           <section className="empty-main">
             <div className="empty-blob">📅</div>
             <h3>Здесь пока пусто</h3>
@@ -1695,7 +1738,18 @@ function TasksPage({ token, onLogout }) {
 
                 <div className="task-modal-files">
                   <p className="task-modal-files-title">📎 Файлы</p>
-                  <button type="button" className="task-modal-file-add">＋ Добавить файл</button>
+                  <label className="task-modal-file-add">
+                    ＋ Добавить файл
+                    <input type="file" multiple onChange={onModalFileChange} />
+                  </label>
+                  <p className="task-modal-files-hint">Не более 5 файлов, каждый до 10 МБ</p>
+                  {!!modalFiles.length && (
+                    <ul className="task-modal-file-list">
+                      {modalFiles.map((file, index) => (
+                        <li key={`${file.name}-${index}`}>{file.name}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
 
@@ -1824,3 +1878,19 @@ export default function App() {
     </>
   );
 }
+  function onModalFileChange(event) {
+    const selected = Array.from(event.target.files || []);
+    if (!selected.length) return;
+    const next = [...modalFiles, ...selected];
+    if (next.length > 5) {
+      setError("Можно прикрепить не более 5 файлов");
+      return;
+    }
+    const tooBig = next.find((file) => file.size > 10 * 1024 * 1024);
+    if (tooBig) {
+      setError(`Файл ${tooBig.name} превышает 10 МБ`);
+      return;
+    }
+    setModalFiles(next);
+    setError("");
+  }

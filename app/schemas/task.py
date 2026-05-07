@@ -11,6 +11,8 @@ class TaskBase(BaseModel):
     status: TaskStatus = TaskStatus.TODO
     priority: TaskPriority = TaskPriority.MEDIUM
     due_date: datetime | None = None
+    is_favorite: bool = False
+    section: str = "tasks"
 
 
 class TaskCreate(TaskBase):
@@ -25,8 +27,18 @@ class TaskUpdate(BaseModel):
     due_date: datetime | None = None
 
 
+class TaskFileRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    original_name: str
+    content_type: str
+    size_bytes: int
+
+
 class TaskRead(TaskBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     user_id: int
+    attachments: list[TaskFileRead] = []

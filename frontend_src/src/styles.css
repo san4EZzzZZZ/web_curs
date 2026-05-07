@@ -1270,6 +1270,69 @@ textarea {
   display: block;
 }
 
+.inbox-list {
+  margin-top: 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.inbox-item {
+  min-height: 86px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f6efe3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px;
+}
+
+.inbox-item-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.inbox-checkbox input {
+  display: none;
+}
+
+.inbox-checkbox span {
+  width: 26px;
+  height: 26px;
+  border: 1px solid #9f957f;
+  border-radius: 7px;
+  display: block;
+  background: #fffaf2;
+}
+
+.inbox-text p {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.inbox-text small {
+  display: block;
+  margin-top: 6px;
+  color: #8a7f6e;
+  font-size: 1rem;
+}
+
+.inbox-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.inbox-item:hover .inbox-item-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .empty-main {
   min-height: calc(100vh - 130px);
   display: grid;
@@ -1878,6 +1941,30 @@ textarea {
   font-weight: 700;
   cursor: pointer;
   padding: 0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.task-modal-file-add input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.task-modal-files-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.task-modal-file-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 0.86rem;
 }
 
 .task-modal-side {
