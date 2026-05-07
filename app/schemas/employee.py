@@ -14,11 +14,15 @@ class EmployeeRead(BaseModel):
     email: str
     department_id: int
     department_name: str
-    role: str = "employee"
+    role: str
     is_online: bool = False
     last_seen_at: datetime | None = None
 
 
-class EmployeeDepartmentUpdate(BaseModel):
-    department_id: int
+class EmployeeUpdate(BaseModel):
+    full_name: str = Field(min_length=2, max_length=255)
 
+
+class EmployeeMembershipUpdate(BaseModel):
+    department_id: int | None = None
+    role: str | None = None

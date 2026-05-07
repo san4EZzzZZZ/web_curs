@@ -13,6 +13,8 @@ from app.core.security import create_access_token, hash_password, hash_reset_tok
 from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
 from app.models.department import Department
+from app.models.employee import Employee
+from app.models.employee_department import EmployeeDepartment
 from app.schemas.auth import (
     EmailCheckResponse,
     ForgotPasswordResponse,
@@ -49,7 +51,29 @@ class AuthService:
         await self.session.refresh(user)
 
         # Default department for this user ("Без отдела").
-        self.session.add(Department(user_id=user.id, name="Без отдела", is_default=True))
+        default_department = Department(user_id=user.id, name="Без отдела", is_default=True)
+        self.session.add(default_department)
+        await self.session.commit()
+        await self.session.refresh(default_department)
+
+        # Ensure owner is also present in the common employees base and linked to the default department.
+        email = (user.email or "").strip().lower()
+        existing_employee = await self.session.execute(select(Employee).where(Employee.email == email))
+        employee = existing_employee.scalar_one_or_none()
+        if employee is None:
+            employee = Employee(email=email, full_name=user.full_name.strip())
+            self.session.add(employee)
+            await self.session.commit()
+            await self.session.refresh(employee)
+
+        self.session.add(
+            EmployeeDepartment(
+                user_id=user.id,
+                employee_id=employee.id,
+                department_id=default_department.id,
+                role="owner",
+            )
+        )
         await self.session.commit()
 
         return TokenResponse(access_token=create_access_token(user.id), user=UserRead.model_validate(user))

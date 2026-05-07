@@ -1034,9 +1034,14 @@ function TasksPage({ token, onLogout }) {
   const [departments, setDepartments] = useState([]);
   const [selectedDepartmentId, setSelectedDepartmentId] = useState("all"); // "all" | department id (string)
   const [defaultDepartmentId, setDefaultDepartmentId] = useState(null);
+  const [currentUserRole, setCurrentUserRole] = useState("owner"); // owner | admin | member
   const [showAddDepartmentModal, setShowAddDepartmentModal] = useState(false);
   const [departmentForm, setDepartmentForm] = useState({ name: "" });
   const [departmentFormError, setDepartmentFormError] = useState("");
+  const [selectedMember, setSelectedMember] = useState(null);
+  const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
+  const [isEditingMemberName, setIsEditingMemberName] = useState(false);
+  const [memberNameDraft, setMemberNameDraft] = useState("");
   const [showAddEmployeeModal, setShowAddEmployeeModal] = useState(false);
   const [employeeForm, setEmployeeForm] = useState({ fullName: "", email: "" });
   const [employeeFormError, setEmployeeFormError] = useState("");
@@ -1146,7 +1151,7 @@ function TasksPage({ token, onLogout }) {
 
   const filteredTeamMembers = useMemo(() => {
     const query = teamSearch.trim().toLowerCase();
-    const base = teamMembers.filter((member) => member.role === "owner" || member.role === "employee");
+    const base = teamMembers.filter((member) => ["owner", "admin", "member"].includes(member.role));
 
     const departmentFiltered = (() => {
       if (selectedDepartmentId === "all") return base;
@@ -1275,6 +1280,10 @@ function TasksPage({ token, onLogout }) {
         setTeamMembers((prev) => {
           const owner = prev.find((item) => item.role === "owner") || null;
           const prevByEmail = new Map(prev.map((item) => [createMemberId(item.email), item]));
+          const ownerRow = list.find((item) => createMemberId(item?.email) === ownerMemberId) || null;
+          if (ownerRow && active) {
+            setCurrentUserRole(String(ownerRow.role || "owner"));
+          }
           const employees = list.map((item) => {
             const email = String(item.email || "").trim().toLowerCase();
             const id = createMemberId(email);
@@ -1282,9 +1291,10 @@ function TasksPage({ token, onLogout }) {
             return {
               ...(previous || {}),
               id,
+              employee_pk: item.id,
               full_name: item.full_name,
               email,
-              role: "employee",
+              role: item.role || "member",
               is_online: Boolean(previous?.is_online),
               last_seen_at: previous?.last_seen_at || item.last_seen_at || null,
               department_id: item.department_id,
@@ -1292,7 +1302,16 @@ function TasksPage({ token, onLogout }) {
               created_at: previous?.created_at || item.created_at || new Date().toISOString(),
             };
           });
-          return owner ? [owner, ...employees] : employees;
+          if (!owner) return employees;
+          const enrichedOwner = ownerRow ? {
+            ...owner,
+            employee_pk: ownerRow.id,
+            department_id: ownerRow.department_id,
+            department_name: ownerRow.department_name,
+            role: ownerRow.role || "owner",
+          } : owner;
+          const others = employees.filter((item) => item.id !== ownerMemberId);
+          return [enrichedOwner, ...others];
         });
       } catch (err) {
         if (active) setError(err.message);
@@ -1306,6 +1325,8 @@ function TasksPage({ token, onLogout }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
+
+  const canEditMembers = currentUserRole === "owner" || currentUserRole === "admin";
 
   useEffect(() => {
     localStorage.setItem(TASK_ACCESS_STORAGE_KEY, JSON.stringify(taskAccessMap));
@@ -1426,6 +1447,96 @@ function TasksPage({ token, onLogout }) {
     setShowAddDepartmentModal(true);
   }
 
+  function openMemberModal(member) {
+    setSelectedMember(member);
+    setIsMemberModalOpen(true);
+    setIsEditingMemberName(false);
+    setMemberNameDraft(String(member?.full_name || ""));
+  }
+
+  async function saveMemberName() {
+    if (!selectedMember) return;
+    const nextName = memberNameDraft.trim();
+    if (nextName.length < 2) return;
+    if (!canEditMembers && selectedMember.role !== "owner") return;
+
+    try {
+      if (selectedMember.role === "owner") {
+        await authRequest("/auth/me", token, {
+          method: "PATCH",
+          body: JSON.stringify({ full_name: nextName }),
+        });
+      } else {
+        await authRequest(`/employees/${selectedMember.employee_pk}`, token, {
+          method: "PATCH",
+          body: JSON.stringify({ full_name: nextName }),
+        });
+      }
+      setTeamMembers((prev) => prev.map((item) => (
+        item.id === selectedMember.id ? { ...item, full_name: nextName } : item
+      )));
+      setSelectedMember((prev) => (prev ? { ...prev, full_name: nextName } : prev));
+      setIsEditingMemberName(false);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function updateSelectedMemberDepartment(nextDepartmentId) {
+    if (!selectedMember) return;
+    if (!canEditMembers) return;
+    const deptId = Number(nextDepartmentId);
+    if (!Number.isFinite(deptId)) return;
+    try {
+      await authRequest(`/employees/${selectedMember.employee_pk}/membership`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ department_id: deptId }),
+      });
+      const dept = departments.find((d) => Number(d.id) === deptId);
+      const deptName = dept ? dept.name : selectedMember.department_name;
+      setTeamMembers((prev) => prev.map((item) => (
+        item.id === selectedMember.id ? { ...item, department_id: deptId, department_name: deptName } : item
+      )));
+      setSelectedMember((prev) => (prev ? { ...prev, department_id: deptId, department_name: deptName } : prev));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function updateSelectedMemberRole(nextRole) {
+    if (!selectedMember) return;
+    if (!canEditMembers) return;
+    if (selectedMember.role === "owner") return;
+    const role = String(nextRole || "").toLowerCase();
+    if (!["member", "admin"].includes(role)) return;
+    try {
+      await authRequest(`/employees/${selectedMember.employee_pk}/membership`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ role }),
+      });
+      setTeamMembers((prev) => prev.map((item) => (
+        item.id === selectedMember.id ? { ...item, role } : item
+      )));
+      setSelectedMember((prev) => (prev ? { ...prev, role } : prev));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function deleteSelectedMember() {
+    if (!selectedMember) return;
+    if (!canEditMembers) return;
+    if (selectedMember.role === "owner") return;
+    try {
+      await authRequest(`/employees/${selectedMember.employee_pk}`, token, { method: "DELETE" });
+      setTeamMembers((prev) => prev.filter((item) => item.id !== selectedMember.id));
+      setIsMemberModalOpen(false);
+      setSelectedMember(null);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function addEmployee(event) {
     event.preventDefault();
     const fullName = employeeForm.fullName.trim();
@@ -1460,9 +1571,10 @@ function TasksPage({ token, onLogout }) {
         const others = prev.filter((member) => member.role !== "owner");
         const nextMember = {
           id: memberId,
+          employee_pk: created.id,
           full_name: created.full_name || fullName,
           email: created.email || email,
-          role: "employee",
+          role: created.role || "member",
           is_online: false,
           last_seen_at: null,
           department_id: created.department_id ?? null,
@@ -1666,10 +1778,13 @@ function TasksPage({ token, onLogout }) {
     return () => clearInterval(intervalId);
   }, []);
 
+  const showTimeRail = currentSection !== "calendar" && currentSection !== "team";
+  const boardTitle = currentSection === "team" ? "Сотрудники" : taskTitle;
+
   return (
     <main
-      className={`workspace ${isTimeRailOpen ? "" : "workspace-time-collapsed"}`}
-      style={{ gridTemplateColumns: `56px ${isNavOpen ? 320 : 0}px minmax(360px, 1fr) ${currentSection === "calendar" ? 0 : (isTimeRailOpen ? timeRailWidth : 0)}px` }}
+      className={`workspace ${showTimeRail && isTimeRailOpen ? "" : "workspace-time-collapsed"}`}
+      style={{ gridTemplateColumns: `56px ${isNavOpen ? 320 : 0}px minmax(360px, 1fr) ${showTimeRail ? (isTimeRailOpen ? timeRailWidth : 0) : 0}px` }}
     >
       <aside className="left-rail">
         <button className="rail-btn" aria-label="Добавить" onClick={() => setShowCreateModal(true)}>
@@ -1968,44 +2083,57 @@ function TasksPage({ token, onLogout }) {
                 <h1>{monthTitle}</h1>
               </div>
             ) : (
-              <h1>{taskTitle}</h1>
+              <h1>{boardTitle}</h1>
             )}
           </div>
           <div className="board-tools">
-            <button className="tool-btn tool-icon-btn" type="button" aria-label="Фильтр" title="Фильтр">
-              <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
-                <path d="M4 6h16l-6.5 7.2V19l-3 1v-6.8Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-              </svg>
-            </button>
-            {currentSection !== "calendar" && (
-            <button className="tool-btn tool-icon-btn" type="button" aria-label="Сортировка" title="Сортировка">
-              <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
-                <path d="M8 4v14m0 0-3-3m3 3 3-3M16 20V6m0 0-3 3m3-3 3 3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-            )}
-            {currentSection !== "calendar" && (
-            <button className="tool-btn tool-icon-btn" type="button" aria-label="Еще" title="Еще">
-              <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
-                <circle cx="6" cy="12" r="1.8" fill="currentColor" />
-                <circle cx="12" cy="12" r="1.8" fill="currentColor" />
-                <circle cx="18" cy="12" r="1.8" fill="currentColor" />
-              </svg>
-            </button>
-            )}
-            {currentSection !== "calendar" && (
-            <button
-              className={`tool-btn tool-icon-btn time-toggle-btn ${isTimeRailOpen ? "" : "time-toggle-btn-collapsed"}`}
-              type="button"
-              aria-label={isTimeRailOpen ? "Скрыть панель времени" : "Показать панель времени"}
-              title={isTimeRailOpen ? "Скрыть панель времени" : "Показать панель времени"}
-              onClick={() => setIsTimeRailOpen((value) => !value)}
-            >
-              <svg className="tool-icon-svg time-toggle-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
-                <path d="M5 6v12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                <path d="M17 7l-5 5 5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
+            {currentSection === "team" ? (
+              <button type="button" className="team-add-btn" onClick={openAddEmployeeModal}>
+                <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path d="M4.8 19c.5-2.4 2.6-4 5.2-4s4.7 1.6 5.2 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  <path d="M18 8v6M15 11h6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+                Добавить сотрудника
+              </button>
+            ) : (
+              <>
+                <button className="tool-btn tool-icon-btn" type="button" aria-label="Фильтр" title="Фильтр">
+                  <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                    <path d="M4 6h16l-6.5 7.2V19l-3 1v-6.8Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                  </svg>
+                </button>
+                {currentSection !== "calendar" && (
+                  <button className="tool-btn tool-icon-btn" type="button" aria-label="Сортировка" title="Сортировка">
+                    <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                      <path d="M8 4v14m0 0-3-3m3 3 3-3M16 20V6m0 0-3 3m3-3 3 3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                )}
+                {currentSection !== "calendar" && (
+                  <button className="tool-btn tool-icon-btn" type="button" aria-label="Еще" title="Еще">
+                    <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                      <circle cx="6" cy="12" r="1.8" fill="currentColor" />
+                      <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+                      <circle cx="18" cy="12" r="1.8" fill="currentColor" />
+                    </svg>
+                  </button>
+                )}
+                {showTimeRail && (
+                  <button
+                    className={`tool-btn tool-icon-btn time-toggle-btn ${isTimeRailOpen ? "" : "time-toggle-btn-collapsed"}`}
+                    type="button"
+                    aria-label={isTimeRailOpen ? "Скрыть панель времени" : "Показать панель времени"}
+                    title={isTimeRailOpen ? "Скрыть панель времени" : "Показать панель времени"}
+                    onClick={() => setIsTimeRailOpen((value) => !value)}
+                  >
+                    <svg className="tool-icon-svg time-toggle-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                      <path d="M5 6v12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                      <path d="M17 7l-5 5 5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                )}
+              </>
             )}
           </div>
         </header>
@@ -2224,18 +2352,6 @@ function TasksPage({ token, onLogout }) {
 
         {currentSection === "team" && (
           <section className="team-page">
-            <div className="team-head">
-              <h2>Сотрудники</h2>
-              <button type="button" className="team-add-btn" onClick={openAddEmployeeModal}>
-                <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
-                  <circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
-                  <path d="M4.8 19c.5-2.4 2.6-4 5.2-4s4.7 1.6 5.2 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                  <path d="M18 8v6M15 11h6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-                Добавить сотрудника
-              </button>
-            </div>
-
             <div className="team-search-row">
               <label className="team-search" aria-label="Поиск сотрудника">
                 <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
@@ -2252,32 +2368,33 @@ function TasksPage({ token, onLogout }) {
             </div>
 
             {filteredTeamMembers.map((member) => (
-              <article key={member.id} className="team-item">
+              <article
+                key={member.id}
+                className="team-item team-item-clickable"
+                role="button"
+                tabIndex={0}
+                onClick={() => openMemberModal(member)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    openMemberModal(member);
+                  }
+                }}
+              >
                 <div className="team-user">
                   <div className="team-avatar">{getNameInitials(member.full_name)}</div>
                   <div className="team-user-text">
                     <p className="team-name">
                       {member.full_name}
-                      {member.is_online ? (
-                        <span>В сети</span>
-                      ) : (
-                        <span className="team-name-offline">Был(а) в сети {formatLastSeen(member.last_seen_at)}</span>
-                      )}
+                      {member.is_online ? <span>В сети</span> : null}
                     </p>
                     <p className="team-email">{member.email}</p>
                   </div>
                 </div>
                 <div className="team-item-right">
-                  <p className="team-role">{member.role === "owner" ? "Владелец" : "Сотрудник"}</p>
-                  {member.role !== "owner" && (
-                    <button
-                      type="button"
-                      className="team-presence-btn"
-                      onClick={() => setMemberOnline(member.id, !member.is_online)}
-                    >
-                      {member.is_online ? "Скрыть из сети" : "Поставить в сеть"}
-                    </button>
-                  )}
+                  <p className="team-role">
+                    {member.role === "owner" ? "Владелец" : (member.role === "admin" ? "Админ" : "Сотрудник")}
+                  </p>
                 </div>
               </article>
             ))}
@@ -2346,7 +2463,7 @@ function TasksPage({ token, onLogout }) {
         ))}
       </section>
 
-      {currentSection !== "calendar" && (
+      {showTimeRail && (
       <aside className={`time-rail ${isTimeRailOpen ? "" : "time-rail-hidden"}`} ref={timeRailRef}>
         <button
           type="button"
@@ -2509,6 +2626,107 @@ function TasksPage({ token, onLogout }) {
                 <button type="submit" className="btn btn-accent btn-continue">Добавить</button>
               </div>
             </form>
+          </section>
+        </div>
+      )}
+
+      {isMemberModalOpen && selectedMember && (
+        <div className="task-modal-overlay" onClick={() => setIsMemberModalOpen(false)}>
+          <section className="member-modal" onClick={(event) => event.stopPropagation()}>
+            <header className="member-modal-head">
+              <div className="member-modal-avatar">{getNameInitials(selectedMember.full_name)}</div>
+              <div className="member-modal-title">
+                {isEditingMemberName ? (
+                  <input
+                    autoFocus
+                    className="member-modal-name-input"
+                    value={memberNameDraft}
+                    onChange={(event) => setMemberNameDraft(event.target.value)}
+                    onBlur={saveMemberName}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        saveMemberName();
+                      }
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        setIsEditingMemberName(false);
+                        setMemberNameDraft(String(selectedMember.full_name || ""));
+                      }
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="member-modal-name"
+                    onClick={() => {
+                      if (!canEditMembers && selectedMember.role !== "owner") return;
+                      setIsEditingMemberName(true);
+                    }}
+                    title={(canEditMembers || selectedMember.role === "owner") ? "Изменить имя" : undefined}
+                  >
+                    {selectedMember.full_name}
+                    {selectedMember.is_online ? <span className="member-modal-online">В сети</span> : null}
+                  </button>
+                )}
+              </div>
+              <button type="button" className="task-modal-close" onClick={() => setIsMemberModalOpen(false)}>
+                ✕
+              </button>
+            </header>
+
+            <div className="member-modal-body">
+              <div className="member-modal-row">
+                <div className="member-modal-label">
+                  <span className="member-modal-icon" aria-hidden="true">✉</span>
+                  Email
+                </div>
+                <div className="member-modal-value">{selectedMember.email}</div>
+              </div>
+
+              <div className="member-modal-row">
+                <div className="member-modal-label">
+                  <span className="member-modal-icon" aria-hidden="true">⌂</span>
+                  Отдел
+                </div>
+                <select
+                  className="member-modal-select"
+                  value={String(selectedMember.department_id ?? "")}
+                  onChange={(event) => updateSelectedMemberDepartment(event.target.value)}
+                  disabled={!canEditMembers}
+                >
+                  {departments.map((dept) => (
+                    <option key={dept.id} value={dept.id}>{dept.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="member-modal-row">
+                <div className="member-modal-label">
+                  <span className="member-modal-icon" aria-hidden="true">⚙</span>
+                  Роль
+                </div>
+                {selectedMember.role === "owner" ? (
+                  <div className="member-modal-value">Владелец</div>
+                ) : (
+                  <select
+                    className="member-modal-select"
+                    value={selectedMember.role === "admin" ? "admin" : "member"}
+                    onChange={(event) => updateSelectedMemberRole(event.target.value)}
+                    disabled={!canEditMembers}
+                  >
+                    <option value="member">Сотрудник</option>
+                    <option value="admin">Админ</option>
+                  </select>
+                )}
+              </div>
+
+              {canEditMembers && selectedMember.role !== "owner" && (
+                <button type="button" className="member-modal-danger" onClick={deleteSelectedMember}>
+                  🗑 Удалить сотрудника
+                </button>
+              )}
+            </div>
           </section>
         </div>
       )}

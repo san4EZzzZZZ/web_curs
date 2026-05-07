@@ -47,6 +47,10 @@ class UserRead(BaseModel):
     marketing_consent: bool
 
 
+class UserUpdate(BaseModel):
+    full_name: str = Field(min_length=2, max_length=255)
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"

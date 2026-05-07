@@ -8,7 +8,7 @@ from sqlalchemy import text
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.db.database import Base, engine
-from app.models import Task, TaskFile, User
+from app.models import Department, Employee, EmployeeDepartment, Task, TaskFile, User
 
 settings = get_settings()
 
@@ -27,6 +27,7 @@ async def on_startup() -> None:
         await connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS marketing_consent BOOLEAN NOT NULL DEFAULT FALSE"))
         await connection.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS is_favorite BOOLEAN NOT NULL DEFAULT FALSE"))
         await connection.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS section VARCHAR(50) NOT NULL DEFAULT 'tasks'"))
+        await connection.execute(text("ALTER TABLE employee_departments ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'member'"))
 
 
 def frontend_index() -> FileResponse:

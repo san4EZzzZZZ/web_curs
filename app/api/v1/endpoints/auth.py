@@ -15,8 +15,11 @@ from app.schemas.auth import (
     UserCreate,
     UserLogin,
     UserRead,
+    UserUpdate,
 )
 from app.services.auth_service import AuthService
+from app.models.employee import Employee
+from sqlalchemy import select
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -74,4 +77,25 @@ async def reset_password(
 
 @router.get("/me", response_model=UserRead)
 async def get_me(current_user: User = Depends(get_current_user)) -> UserRead:
+    return UserRead.model_validate(current_user)
+
+
+@router.patch("/me", response_model=UserRead)
+async def update_me(
+    payload: UserUpdate,
+    session: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+) -> UserRead:
+    current_user.full_name = payload.full_name.strip()
+    session.add(current_user)
+
+    # Keep owner entry in common employees base in sync.
+    result = await session.execute(select(Employee).where(Employee.email == current_user.email))
+    employee = result.scalar_one_or_none()
+    if employee is not None:
+        employee.full_name = current_user.full_name
+        session.add(employee)
+
+    await session.commit()
+    await session.refresh(current_user)
     return UserRead.model_validate(current_user)

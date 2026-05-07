@@ -1,4 +1,4 @@
-from sqlalchemy import ForeignKey, Index
+from sqlalchemy import ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.database import Base
@@ -22,8 +22,8 @@ class EmployeeDepartment(Base):
         index=True,
         nullable=False,
     )
+    role: Mapped[str] = mapped_column(String(20), nullable=False, default="member")
 
     __table_args__ = (
         Index("ix_employee_departments_user_department", "user_id", "department_id"),
     )
-
