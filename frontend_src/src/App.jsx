@@ -84,6 +84,29 @@ function formatTodayLabel() {
   return `Сегодня, ${weekday}`;
 }
 
+function startOfDay(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function isSameDay(left, right) {
+  if (!left || !right) return false;
+  return left.getFullYear() === right.getFullYear()
+    && left.getMonth() === right.getMonth()
+    && left.getDate() === right.getDate();
+}
+
+function dateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatMonthTitle(date) {
+  const text = date.toLocaleDateString("ru-RU", { month: "long", year: "numeric" }).replace(" г.", "");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
 function removeCyrillic(value) {
   return String(value || "").replace(/[А-Яа-яЁё]/g, "");
 }
@@ -894,7 +917,14 @@ function TasksPage({ token, onLogout }) {
   const [isTimeRailOpen, setIsTimeRailOpen] = useState(true);
   const [isNavOpen, setIsNavOpen] = useState(false);
   const [currentSection, setCurrentSection] = useState("tasks");
+  const [taskView, setTaskView] = useState("today");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [selectedDate, setSelectedDate] = useState(() => startOfDay(new Date()));
   const resizeStartXRef = useRef(0);
   const resizeStartWidthRef = useRef(300);
   const [isResizingTimeRail, setIsResizingTimeRail] = useState(false);
@@ -913,6 +943,85 @@ function TasksPage({ token, onLogout }) {
       done: tasks.filter((task) => task.status === "done"),
     };
   }, [tasks]);
+
+  const todayDate = useMemo(() => startOfDay(new Date()), []);
+  const todayKey = useMemo(() => dateKey(todayDate), [todayDate]);
+  const selectedKey = useMemo(() => (selectedDate ? dateKey(selectedDate) : todayKey), [selectedDate, todayKey]);
+
+  const taskDateKeys = useMemo(() => {
+    const keys = new Set();
+    tasks.forEach((task) => {
+      if (!task.due_date) return;
+      const parsed = new Date(task.due_date);
+      if (Number.isNaN(parsed.getTime())) return;
+      keys.add(dateKey(startOfDay(parsed)));
+    });
+    return keys;
+  }, [tasks]);
+
+  const miniMonthTitle = useMemo(() => formatMonthTitle(calendarMonth), [calendarMonth]);
+  const miniCalendarCells = useMemo(() => {
+    const cells = [];
+    const year = calendarMonth.getFullYear();
+    const month = calendarMonth.getMonth();
+    const first = new Date(year, month, 1);
+    const shift = (first.getDay() + 6) % 7;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const prevMonthDays = new Date(year, month, 0).getDate();
+
+    for (let i = 0; i < 42; i += 1) {
+      let day;
+      let inMonth = true;
+      if (i < shift) {
+        day = prevMonthDays - shift + i + 1;
+        inMonth = false;
+      } else {
+        const currentDay = i - shift + 1;
+        if (currentDay <= daysInMonth) {
+          day = currentDay;
+        } else {
+          day = currentDay - daysInMonth;
+          inMonth = false;
+        }
+      }
+      const date = new Date(year, month + (inMonth ? 0 : (i < shift ? -1 : 1)), day);
+      cells.push({ date, inMonth });
+    }
+    return cells;
+  }, [calendarMonth]);
+
+  const visibleTasks = useMemo(() => {
+    if (taskView === "inbox") {
+      return tasks.filter((task) => task.section === "inbox");
+    }
+    if (taskView === "overdue") {
+      const now = Date.now();
+      return tasks.filter((task) => task.due_date && new Date(task.due_date).getTime() < now && task.status !== "done");
+    }
+    if (taskView === "date") {
+      return tasks.filter((task) => {
+        if (!task.due_date) return false;
+        const parsed = new Date(task.due_date);
+        if (Number.isNaN(parsed.getTime())) return false;
+        return dateKey(startOfDay(parsed)) === selectedKey;
+      });
+    }
+    return tasks.filter((task) => {
+      if (!task.due_date) return false;
+      const parsed = new Date(task.due_date);
+      if (Number.isNaN(parsed.getTime())) return false;
+      return dateKey(startOfDay(parsed)) === todayKey;
+    });
+  }, [tasks, taskView, selectedKey, todayKey]);
+
+  const taskTitle = useMemo(() => {
+    if (taskView === "inbox") return "Входящие";
+    if (taskView === "overdue") return "Просрочено";
+    if (taskView === "date" && selectedDate) {
+      return selectedDate.toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+    }
+    return formatTodayLabel();
+  }, [taskView, selectedDate]);
 
   const monthTitle = "Май 2026";
   const weekDays = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
@@ -955,6 +1064,26 @@ function TasksPage({ token, onLogout }) {
     loadTasks();
   }, [token]);
 
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timeoutId = window.setTimeout(() => setToast(null), 3200);
+    return () => window.clearTimeout(timeoutId);
+  }, [toast]);
+
+  function handleCalendarSelect(date) {
+    const normalized = startOfDay(date);
+    setSelectedDate(normalized);
+    setCurrentSection("tasks");
+    if (isSameDay(normalized, todayDate)) {
+      setTaskView("today");
+    } else {
+      setTaskView("date");
+    }
+    if (normalized.getFullYear() !== calendarMonth.getFullYear() || normalized.getMonth() !== calendarMonth.getMonth()) {
+      setCalendarMonth(new Date(normalized.getFullYear(), normalized.getMonth(), 1));
+    }
+  }
+
   function updateFormField(field, value) {
     setForm((prev) => ({ ...prev, [field]: value }));
   }
@@ -993,16 +1122,24 @@ function TasksPage({ token, onLogout }) {
     const title = quickTitle.trim();
     if (!title) return;
     try {
-      await authRequest("/tasks", token, {
-        method: "POST",
-        body: JSON.stringify({
-          title,
-          description: null,
-          status: "todo",
-          priority: "medium",
-          due_date: null,
-        }),
-      });
+      if (taskView === "inbox") {
+        const formData = new FormData();
+        formData.append("title", title);
+        formData.append("description", "");
+        await authRequestForm("/tasks/inbox", token, formData, { method: "POST" });
+      } else {
+        const dueDate = taskView === "date" && selectedDate ? selectedDate : (taskView === "today" ? todayDate : null);
+        await authRequest("/tasks", token, {
+          method: "POST",
+          body: JSON.stringify({
+            title,
+            description: null,
+            status: "todo",
+            priority: "medium",
+            due_date: dueDate ? normalizeDueDate(dueDate) : null,
+          }),
+        });
+      }
       setQuickTitle("");
       await loadTasks();
     } catch (err) {
@@ -1025,6 +1162,7 @@ function TasksPage({ token, onLogout }) {
       setModalFiles([]);
       setShowCreateModal(false);
       setCurrentSection("tasks");
+      setToast({ sectionLabel: "Входящие" });
       await loadTasks();
     } catch (err) {
       setError(err.message);
@@ -1260,56 +1398,83 @@ function TasksPage({ token, onLogout }) {
         ) : (
         <>
           <div className="side-nav-head">
-            <button className="side-nav-arrow" type="button" aria-label="Назад">‹</button>
-            <h3>Май 2026</h3>
-            <button className="side-nav-arrow" type="button" aria-label="Вперед">›</button>
+            <button
+              className="side-nav-arrow"
+              type="button"
+              aria-label="Назад"
+              onClick={() => setCalendarMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))}
+            >
+              ‹
+            </button>
+            <h3>{miniMonthTitle}</h3>
+            <button
+              className="side-nav-arrow"
+              type="button"
+              aria-label="Вперед"
+              onClick={() => setCalendarMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))}
+            >
+              ›
+            </button>
           </div>
 
           <div className="side-nav-calendar">
             <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
           </div>
           <div className="side-nav-days">
-            <button type="button" className="side-day muted">27</button>
-            <button type="button" className="side-day muted">28</button>
-            <button type="button" className="side-day">29</button>
-            <button type="button" className="side-day muted">30</button>
-            <button type="button" className="side-day">1</button>
-            <button type="button" className="side-day weekend">2</button>
-            <button type="button" className="side-day weekend">3</button>
-            <button type="button" className="side-day">4</button>
-            <button type="button" className="side-day">5</button>
-            <button type="button" className="side-day">6</button>
-            <button type="button" className="side-day side-day-active">7</button>
-            <button type="button" className="side-day">8</button>
-            <button type="button" className="side-day weekend">9</button>
-            <button type="button" className="side-day weekend">10</button>
-            <button type="button" className="side-day">11</button>
-            <button type="button" className="side-day">12</button>
-            <button type="button" className="side-day">13</button>
-            <button type="button" className="side-day">14</button>
-            <button type="button" className="side-day">15</button>
-            <button type="button" className="side-day weekend">16</button>
-            <button type="button" className="side-day weekend">17</button>
-            <button type="button" className="side-day">18</button>
-            <button type="button" className="side-day">19</button>
-            <button type="button" className="side-day">20</button>
-            <button type="button" className="side-day">21</button>
-            <button type="button" className="side-day">22</button>
-            <button type="button" className="side-day weekend">23</button>
-            <button type="button" className="side-day weekend">24</button>
-            <button type="button" className="side-day">25</button>
-            <button type="button" className="side-day">26</button>
-            <button type="button" className="side-day">27</button>
-            <button type="button" className="side-day">28</button>
-            <button type="button" className="side-day">29</button>
-            <button type="button" className="side-day weekend">30</button>
-            <button type="button" className="side-day weekend">31</button>
+            {miniCalendarCells.map((cell) => {
+              const weekday = cell.date.getDay();
+              const isWeekend = weekday === 0 || weekday === 6;
+              const isToday = isSameDay(cell.date, todayDate);
+              const isSelected = selectedDate && isSameDay(cell.date, selectedDate);
+              const dayKey = dateKey(cell.date);
+
+              return (
+                <button
+                  key={dayKey}
+                  type="button"
+                  className={`side-day ${cell.inMonth ? "" : "muted"} ${isWeekend ? "weekend" : ""} ${isSelected ? "side-day-active" : ""} ${isToday ? "side-day-today" : ""}`}
+                  onClick={() => handleCalendarSelect(cell.date)}
+                >
+                  {cell.date.getDate()}
+                  {taskDateKeys.has(dayKey) && <span className="side-day-dot" aria-hidden="true" />}
+                </button>
+              );
+            })}
           </div>
 
           <div className="side-nav-links">
-            <button type="button" className="side-link side-link-active">Сегодня</button>
-            <button type="button" className="side-link">Входящие</button>
-            <button type="button" className="side-link">Просрочено</button>
+            <button
+              type="button"
+              className={`side-link ${taskView === "today" ? "side-link-active" : ""}`}
+              onClick={() => {
+                setCurrentSection("tasks");
+                setTaskView("today");
+                setSelectedDate(todayDate);
+                setCalendarMonth(new Date(todayDate.getFullYear(), todayDate.getMonth(), 1));
+              }}
+            >
+              Сегодня
+            </button>
+            <button
+              type="button"
+              className={`side-link ${taskView === "inbox" ? "side-link-active" : ""}`}
+              onClick={() => {
+                setCurrentSection("tasks");
+                setTaskView("inbox");
+              }}
+            >
+              Входящие
+            </button>
+            <button
+              type="button"
+              className={`side-link ${taskView === "overdue" ? "side-link-active" : ""}`}
+              onClick={() => {
+                setCurrentSection("tasks");
+                setTaskView("overdue");
+              }}
+            >
+              Просрочено
+            </button>
             <button type="button" className="side-link">Метки и цвета</button>
           </div>
 
@@ -1353,7 +1518,7 @@ function TasksPage({ token, onLogout }) {
                 <h1>{monthTitle}</h1>
               </div>
             ) : (
-              <h1>{formatTodayLabel()}</h1>
+              <h1>{taskTitle}</h1>
             )}
           </div>
           <div className="board-tools">
@@ -1468,9 +1633,7 @@ function TasksPage({ token, onLogout }) {
 
         {currentSection === "tasks" && (
           <section className="inbox-list">
-            {tasks
-              .filter((task) => task.section === "inbox" || task.is_favorite)
-              .map((task) => (
+            {visibleTasks.map((task) => (
                 <article key={task.id} className="inbox-item">
                   <div className="inbox-item-main">
                     <label className="inbox-checkbox">
@@ -1801,6 +1964,17 @@ function TasksPage({ token, onLogout }) {
               </aside>
             </div>
           </section>
+        </div>
+      )}
+
+      {toast && (
+        <div className="toast" role="status" aria-live="polite">
+          <span>
+            Задача добавлена в раздел <span className="toast-accent">«{toast.sectionLabel}»</span>
+          </span>
+          <button type="button" className="toast-close" aria-label="Закрыть уведомление" onClick={() => setToast(null)}>
+            ×
+          </button>
         </div>
       )}
 
