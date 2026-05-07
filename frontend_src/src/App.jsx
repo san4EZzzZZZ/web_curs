@@ -875,6 +875,8 @@ function TasksPage({ token, onLogout }) {
   const [timeRailWidth, setTimeRailWidth] = useState(300);
   const [isTimeRailOpen, setIsTimeRailOpen] = useState(true);
   const [isNavOpen, setIsNavOpen] = useState(false);
+  const [currentSection, setCurrentSection] = useState("tasks");
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const resizeStartXRef = useRef(0);
   const resizeStartWidthRef = useRef(300);
   const [isResizingTimeRail, setIsResizingTimeRail] = useState(false);
@@ -893,6 +895,30 @@ function TasksPage({ token, onLogout }) {
       done: tasks.filter((task) => task.status === "done"),
     };
   }, [tasks]);
+
+  const monthTitle = "Май 2026";
+  const weekDays = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
+  const calendarCells = useMemo(() => {
+    const cells = [];
+    const first = new Date(2026, 4, 1);
+    const shift = (first.getDay() + 6) % 7;
+    const daysInMonth = new Date(2026, 5, 0).getDate();
+    const prevMonthDays = new Date(2026, 4, 0).getDate();
+
+    for (let i = 0; i < 42; i += 1) {
+      if (i < shift) {
+        cells.push({ day: prevMonthDays - shift + i + 1, muted: true });
+        continue;
+      }
+      const currentDay = i - shift + 1;
+      if (currentDay <= daysInMonth) {
+        cells.push({ day: currentDay, muted: false });
+      } else {
+        cells.push({ day: currentDay - daysInMonth, muted: true });
+      }
+    }
+    return cells;
+  }, []);
 
   async function loadTasks() {
     setLoading(true);
@@ -1076,7 +1102,7 @@ function TasksPage({ token, onLogout }) {
   return (
     <main
       className={`workspace ${isTimeRailOpen ? "" : "workspace-time-collapsed"}`}
-      style={{ gridTemplateColumns: `56px ${isNavOpen ? 320 : 0}px minmax(360px, 1fr) ${isTimeRailOpen ? timeRailWidth : 0}px` }}
+      style={{ gridTemplateColumns: `56px ${isNavOpen ? 320 : 0}px minmax(360px, 1fr) ${currentSection === "calendar" ? 0 : (isTimeRailOpen ? timeRailWidth : 0)}px` }}
     >
       <aside className="left-rail">
         <button className="rail-btn" aria-label="Добавить" onClick={() => setShowCreateModal(true)}>
@@ -1085,7 +1111,11 @@ function TasksPage({ token, onLogout }) {
             <path d="M12 8v8M8 12h8" className="rail-plus-mark" fill="none" strokeWidth="2" strokeLinecap="round" />
           </svg>
         </button>
-        <button className="rail-btn rail-btn-active" aria-label="Задачи">
+        <button
+          className={`rail-btn ${currentSection === "tasks" ? "rail-btn-active" : ""}`}
+          aria-label="Задачи"
+          onClick={() => setCurrentSection("tasks")}
+        >
           <svg className="rail-check-icon" viewBox="0 0 64 64" role="img" aria-hidden="true">
             <path
               d="M18 33l9 9 19-19"
@@ -1097,21 +1127,33 @@ function TasksPage({ token, onLogout }) {
             />
           </svg>
         </button>
-        <button className="rail-btn" aria-label="Календарь">
+        <button
+          className={`rail-btn ${currentSection === "calendar" ? "rail-btn-active" : ""}`}
+          aria-label="Календарь"
+          onClick={() => setCurrentSection("calendar")}
+        >
           <svg className="rail-calendar-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
             <rect x="4" y="6.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
             <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
             <path d="M8 4v4M16 4v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
           </svg>
         </button>
-        <button className="rail-btn" aria-label="Разделы">
+        <button
+          className={`rail-btn ${currentSection === "boards" ? "rail-btn-active" : ""}`}
+          aria-label="Доски"
+          onClick={() => setCurrentSection("boards")}
+        >
           <svg className="rail-columns-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
             <rect x="4" y="4" width="16" height="16" rx="2.5" fill="currentColor" />
             <rect x="7.5" y="7.5" width="3" height="9" rx="0.8" fill="#f3ecdf" />
             <rect x="13.5" y="7.5" width="3" height="6.2" rx="0.8" fill="#f3ecdf" />
           </svg>
         </button>
-        <button className="rail-btn" aria-label="Профиль">
+        <button
+          className={`rail-btn ${currentSection === "team" ? "rail-btn-active" : ""}`}
+          aria-label="Сотрудники"
+          onClick={() => setCurrentSection("team")}
+        >
           <svg className="rail-user-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
             <circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="2" />
             <path
@@ -1123,7 +1165,7 @@ function TasksPage({ token, onLogout }) {
             />
           </svg>
         </button>
-        <button className="rail-btn rail-avatar" aria-label="Поиск">
+        <button className="rail-btn rail-avatar" aria-label="Поиск" onClick={() => setIsSearchOpen(true)}>
           <svg className="rail-search-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
             <circle cx="11" cy="11" r="5.7" fill="none" stroke="currentColor" strokeWidth="2" />
             <path d="M16 16l4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -1132,6 +1174,76 @@ function TasksPage({ token, onLogout }) {
       </aside>
 
       <aside className={`side-nav ${isNavOpen ? "side-nav-open" : ""}`}>
+        {currentSection === "calendar" ? (
+          <div className="calendar-side-modes">
+            <button type="button" className="calendar-mode-btn">
+              <span className="calendar-mode-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" role="img">
+                  <rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
+                </svg>
+              </span>
+              <span>День</span>
+            </button>
+            <button type="button" className="calendar-mode-btn">
+              <span className="calendar-mode-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" role="img">
+                  <rect x="3.5" y="6" width="4.5" height="12" rx="1.2" fill="currentColor" />
+                  <rect x="9.75" y="6" width="4.5" height="12" rx="1.2" fill="currentColor" />
+                  <rect x="16" y="6" width="4.5" height="12" rx="1.2" fill="currentColor" />
+                </svg>
+              </span>
+              <span>5 дней</span>
+            </button>
+            <button type="button" className="calendar-mode-btn">
+              <span className="calendar-mode-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" role="img">
+                  <rect x="2.5" y="6" width="3.7" height="12" rx="1" fill="currentColor" />
+                  <rect x="7.6" y="6" width="3.7" height="12" rx="1" fill="currentColor" />
+                  <rect x="12.7" y="6" width="3.7" height="12" rx="1" fill="currentColor" />
+                  <rect x="17.8" y="6" width="3.7" height="12" rx="1" fill="currentColor" />
+                </svg>
+              </span>
+              <span>Неделя</span>
+            </button>
+            <button type="button" className="calendar-mode-btn calendar-mode-btn-active">
+              <span className="calendar-mode-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" role="img">
+                  <rect x="3.5" y="4.5" width="4" height="4" rx="1" fill="currentColor" />
+                  <rect x="10" y="4.5" width="4" height="4" rx="1" fill="currentColor" />
+                  <rect x="16.5" y="4.5" width="4" height="4" rx="1" fill="currentColor" />
+                  <rect x="3.5" y="10" width="4" height="4" rx="1" fill="currentColor" />
+                  <rect x="10" y="10" width="4" height="4" rx="1" fill="currentColor" />
+                  <rect x="16.5" y="10" width="4" height="4" rx="1" fill="currentColor" />
+                  <rect x="3.5" y="15.5" width="4" height="4" rx="1" fill="currentColor" />
+                  <rect x="10" y="15.5" width="4" height="4" rx="1" fill="currentColor" />
+                  <rect x="16.5" y="15.5" width="4" height="4" rx="1" fill="currentColor" />
+                </svg>
+              </span>
+              <span>Месяц</span>
+            </button>
+            <button type="button" className="calendar-mode-btn">
+              <span className="calendar-mode-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" role="img">
+                  <rect x="4" y="5.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path d="M4 10h16M9.3 10v9M14.7 10v9" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path d="M8 4v3M16 4v3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+              </span>
+              <span>Год</span>
+            </button>
+            <button type="button" className="calendar-mode-btn">
+              <span className="calendar-mode-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" role="img">
+                  <rect x="3.5" y="5.5" width="17" height="13" rx="2.4" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <text x="12" y="14.2" textAnchor="middle" fontSize="8.5" fontWeight="800" fill="currentColor">10</text>
+                </svg>
+              </span>
+              <span>10 лет</span>
+            </button>
+          </div>
+        ) : (
+        <>
           <div className="side-nav-head">
             <button className="side-nav-arrow" type="button" aria-label="Назад">‹</button>
             <h3>Май 2026</h3>
@@ -1199,6 +1311,8 @@ function TasksPage({ token, onLogout }) {
               <button type="button" aria-label="Добавить">＋</button>
             </div>
           </div>
+        </>
+        )}
       </aside>
 
       <section className="board">
@@ -1216,7 +1330,16 @@ function TasksPage({ token, onLogout }) {
                 <path d="M8 7l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
-            <h1>{formatTodayLabel()}</h1>
+            {currentSection === "calendar" ? (
+              <div className="calendar-top-controls">
+                <button type="button" className="month-nav-btn">Сегодня</button>
+                <button type="button" className="month-arrow">‹</button>
+                <button type="button" className="month-arrow">›</button>
+                <h1>{monthTitle}</h1>
+              </div>
+            ) : (
+              <h1>{formatTodayLabel()}</h1>
+            )}
           </div>
           <div className="board-tools">
             <button className="tool-btn tool-icon-btn" type="button" aria-label="Фильтр" title="Фильтр">
@@ -1224,11 +1347,14 @@ function TasksPage({ token, onLogout }) {
                 <path d="M4 6h16l-6.5 7.2V19l-3 1v-6.8Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
               </svg>
             </button>
+            {currentSection !== "calendar" && (
             <button className="tool-btn tool-icon-btn" type="button" aria-label="Сортировка" title="Сортировка">
               <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                 <path d="M8 4v14m0 0-3-3m3 3 3-3M16 20V6m0 0-3 3m3-3 3 3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
+            )}
+            {currentSection !== "calendar" && (
             <button className="tool-btn tool-icon-btn" type="button" aria-label="Еще" title="Еще">
               <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                 <circle cx="6" cy="12" r="1.8" fill="currentColor" />
@@ -1236,6 +1362,8 @@ function TasksPage({ token, onLogout }) {
                 <circle cx="18" cy="12" r="1.8" fill="currentColor" />
               </svg>
             </button>
+            )}
+            {currentSection !== "calendar" && (
             <button
               className={`tool-btn tool-icon-btn time-toggle-btn ${isTimeRailOpen ? "" : "time-toggle-btn-collapsed"}`}
               type="button"
@@ -1248,9 +1376,11 @@ function TasksPage({ token, onLogout }) {
                 <path d="M17 7l-5 5 5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
+            )}
           </div>
         </header>
 
+        {currentSection === "tasks" && (
         <form className="quick-add" onSubmit={createQuickTask}>
           <span>＋</span>
           <input
@@ -1317,10 +1447,131 @@ function TasksPage({ token, onLogout }) {
             </div>
           )}
         </form>
+        )}
 
-        {error && <p className="error auth-error">{error}</p>}
+        {currentSection === "tasks" && error && <p className="error auth-error">{error}</p>}
 
-        {!tasks.length ? (
+        {currentSection === "calendar" && (
+          <section className="month-calendar">
+            <div className="month-grid-head">
+              {weekDays.map((day, index) => (
+                <div key={day} className={`month-weekday ${index > 4 ? "weekend" : ""}`}>{day}</div>
+              ))}
+            </div>
+            <div className="month-grid">
+              {calendarCells.map((item, index) => {
+                const weekday = index % 7;
+                const isWeekend = weekday === 5 || weekday === 6;
+                const isToday = !item.muted && item.day === 7;
+                return (
+                  <div key={`${item.day}-${index}`} className={`month-cell ${item.muted ? "muted" : ""}`}>
+                    <span className={`month-day ${isWeekend ? "weekend" : ""} ${isToday ? "today" : ""}`}>{item.day}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {currentSection === "boards" && (
+          <section className="boards-page">
+            <div className="boards-header">
+              <h2>Мои доски</h2>
+              <div className="boards-header-actions">
+                <button className="tool-btn tool-icon-btn" type="button" aria-label="Поиск" title="Поиск">
+                  <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                    <circle cx="11" cy="11" r="5.7" fill="none" stroke="currentColor" strokeWidth="2" />
+                    <path d="M16 16l4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                </button>
+                <button className="tool-btn tool-icon-btn" type="button" aria-label="Участники" title="Участники">
+                  <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                    <circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
+                    <circle cx="16" cy="10" r="2.3" fill="none" stroke="currentColor" strokeWidth="2" />
+                    <path d="M4.8 19c.5-2.4 2.6-4 5.2-4s4.7 1.6 5.2 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                </button>
+                <button className="tool-btn tool-icon-btn" type="button" aria-label="Фильтр" title="Фильтр">
+                  <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                    <path d="M4 6h16l-6.5 7.2V19l-3 1v-6.8Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                  </svg>
+                </button>
+                <button className="tool-btn tool-icon-btn" type="button" aria-label="Настройки" title="Настройки">
+                  <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                    <path d="M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z" fill="none" stroke="currentColor" strokeWidth="2" />
+                    <path d="M4 12h2m12 0h2M12 4v2m0 12v2M6.3 6.3l1.4 1.4m8.6 8.6 1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div className="boards-grid">
+              <article className="board-column">
+                <h3>Неразобранное</h3>
+                <p>Карточек: 0</p>
+                <button type="button" className="board-add-card">Добавить карточку ＋</button>
+              </article>
+              <article className="board-column">
+                <h3>Сделать</h3>
+                <p>Карточек: 0</p>
+                <button type="button" className="board-add-card">Добавить карточку ＋</button>
+              </article>
+              <article className="board-column">
+                <h3>В работе</h3>
+                <p>Карточек: 0</p>
+                <button type="button" className="board-add-card">Добавить карточку ＋</button>
+              </article>
+              <article className="board-column">
+                <h3>Готово</h3>
+                <p>Карточек: 0</p>
+                <button type="button" className="board-add-card">Добавить карточку ＋</button>
+              </article>
+              <article className="board-column board-column-create">
+                <button type="button" className="board-add-column">Добавить колонку ＋</button>
+              </article>
+            </div>
+          </section>
+        )}
+
+        {currentSection === "team" && (
+          <section className="team-page">
+            <div className="team-head">
+              <h2>Сотрудники</h2>
+              <button type="button" className="team-add-btn">
+                <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path d="M4.8 19c.5-2.4 2.6-4 5.2-4s4.7 1.6 5.2 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  <path d="M18 8v6M15 11h6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+                Добавить сотрудника
+              </button>
+            </div>
+
+            <div className="team-search-row">
+              <label className="team-search" aria-label="Поиск сотрудника">
+                <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <circle cx="11" cy="11" r="5.7" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path d="M16 16l4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+                <input type="text" placeholder="Поиск по имени или email адресу" />
+              </label>
+            </div>
+
+            <article className="team-item">
+              <div className="team-user">
+                <div className="team-avatar">🧑</div>
+                <div className="team-user-text">
+                  <p className="team-name">
+                    Александр <span>В сети</span>
+                  </p>
+                  <p className="team-email">pizzaoiskal@gmail.com</p>
+                </div>
+              </div>
+              <p className="team-role">Владелец</p>
+            </article>
+          </section>
+        )}
+
+        {currentSection === "tasks" && (!tasks.length ? (
           <section className="empty-main">
             <div className="empty-blob">📅</div>
             <h3>Здесь пока пусто</h3>
@@ -1379,9 +1630,10 @@ function TasksPage({ token, onLogout }) {
               </div>
             )}
           </section>
-        )}
+        ))}
       </section>
 
+      {currentSection !== "calendar" && (
       <aside className={`time-rail ${isTimeRailOpen ? "" : "time-rail-hidden"}`} ref={timeRailRef}>
         <button
           type="button"
@@ -1408,6 +1660,7 @@ function TasksPage({ token, onLogout }) {
           );
         })}
       </aside>
+      )}
 
       {showCreateModal && (
         <div className="task-modal-overlay" onClick={() => setShowCreateModal(false)}>
@@ -1492,6 +1745,29 @@ function TasksPage({ token, onLogout }) {
                   </button>
                 </div>
               </aside>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {isSearchOpen && (
+        <div className="global-search-overlay" onClick={() => setIsSearchOpen(false)}>
+          <section className="global-search-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="global-search-head">
+              <label className="global-search-input-wrap" aria-label="Поиск">
+                <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <circle cx="11" cy="11" r="5.7" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path d="M16 16l4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+                <input autoFocus type="text" placeholder="Введите запрос" />
+              </label>
+              <button type="button" className="global-search-close" onClick={() => setIsSearchOpen(false)} aria-label="Закрыть">
+                ✕
+              </button>
+            </div>
+            <div className="global-search-empty">
+              <div className="global-search-blob">🔭</div>
+              <p>Поиск по задачам и карточкам</p>
             </div>
           </section>
         </div>
