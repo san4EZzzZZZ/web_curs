@@ -5,9 +5,12 @@ from pathlib import Path
 from fastapi import HTTPException, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.task import Task
 from app.models.task_file import TaskFile
+from app.models.task_tag import TaskTag, TaskTagLink
+from app.models.employee_department import EmployeeDepartment
 from app.schemas.task import TaskCreate, TaskUpdate
 
 
@@ -19,8 +22,71 @@ class TaskService:
     def __init__(self, session: AsyncSession):
         self.session = session
 
+    @staticmethod
+    def _normalize_tags(value: list[str] | None) -> list[str]:
+        if not value:
+            return []
+        cleaned: list[str] = []
+        for item in value:
+            name = str(item or "").strip()
+            if not name:
+                continue
+            if len(name) > 32:
+                name = name[:32]
+            cleaned.append(name)
+        # unique preserve order (case-insensitive)
+        seen: set[str] = set()
+        unique: list[str] = []
+        for name in cleaned:
+            key = name.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            unique.append(name)
+        return unique
+
+    async def _ensure_assignee_allowed(self, *, user_id: int, employee_id: int) -> None:
+        result = await self.session.execute(
+            select(EmployeeDepartment.employee_id).where(
+                EmployeeDepartment.user_id == user_id,
+                EmployeeDepartment.employee_id == employee_id,
+            )
+        )
+        if result.scalar_one_or_none() is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assignee not found")
+
+    async def _set_task_tags(self, *, task: Task, user_id: int, tags: list[str]) -> None:
+        names = self._normalize_tags(tags)
+        # Remove existing links
+        await self.session.execute(delete(TaskTagLink).where(TaskTagLink.task_id == task.id))
+        if not names:
+            return
+
+        # Fetch existing tags by lower(name)
+        existing_result = await self.session.execute(
+            select(TaskTag).where(TaskTag.user_id == user_id, TaskTag.name.in_(names))
+        )
+        existing = list(existing_result.scalars().all())
+        existing_map = {t.name.lower(): t for t in existing}
+
+        tag_models: list[TaskTag] = []
+        for name in names:
+            found = existing_map.get(name.lower())
+            if found is None:
+                found = TaskTag(user_id=user_id, name=name)
+                self.session.add(found)
+                await self.session.flush()
+            tag_models.append(found)
+
+        for tag in tag_models:
+            self.session.add(TaskTagLink(task_id=task.id, tag_id=tag.id))
+
     async def create_task(self, payload: TaskCreate, user_id: int) -> Task:
         data = payload.model_dump()
+        tags = data.pop("tags", [])
+        assignee_employee_id = data.get("assignee_employee_id")
+        if assignee_employee_id is not None:
+            await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(assignee_employee_id))
         if data.get("due_date") is None and data.get("section") in (None, "", "tasks"):
             data["section"] = "inbox"
             data["is_favorite"] = True
@@ -28,12 +94,22 @@ class TaskService:
             data["section"] = "tasks"
         task = Task(**data, user_id=user_id)
         self.session.add(task)
+        await self.session.flush()
+        await self._set_task_tags(task=task, user_id=user_id, tags=tags)
         await self.session.commit()
-        await self.session.refresh(task)
+        task = await self.get_task(task_id=task.id, user_id=user_id)
         return task
 
     async def get_task(self, task_id: int, user_id: int) -> Task:
-        query = select(Task).where(Task.id == task_id, Task.user_id == user_id)
+        query = (
+            select(Task)
+            .options(
+                selectinload(Task.attachments),
+                selectinload(Task.tag_links).selectinload(TaskTagLink.tag),
+                selectinload(Task.assignee),
+            )
+            .where(Task.id == task_id, Task.user_id == user_id)
+        )
         result = await self.session.execute(query)
         task = result.scalar_one_or_none()
         if task is None:
@@ -44,13 +120,27 @@ class TaskService:
         return task
 
     async def list_tasks(self, user_id: int) -> list[Task]:
-        query = select(Task).where(Task.user_id == user_id).order_by(Task.id.desc())
+        query = (
+            select(Task)
+            .options(
+                selectinload(Task.attachments),
+                selectinload(Task.tag_links).selectinload(TaskTagLink.tag),
+                selectinload(Task.assignee),
+            )
+            .where(Task.user_id == user_id)
+            .order_by(Task.id.desc())
+        )
         result = await self.session.execute(query)
         return list(result.scalars().all())
 
     async def update_task(self, task_id: int, payload: TaskUpdate, user_id: int) -> Task:
         task = await self.get_task(task_id=task_id, user_id=user_id)
         updates = payload.model_dump(exclude_unset=True)
+        if "assignee_employee_id" in updates and updates["assignee_employee_id"] is not None:
+            await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(updates["assignee_employee_id"]))
+        tags = None
+        if "tags" in updates:
+            tags = updates.pop("tags")
         if "due_date" in updates:
             if updates["due_date"] is None:
                 updates.setdefault("section", "inbox")
@@ -59,9 +149,10 @@ class TaskService:
                 updates.setdefault("section", "tasks")
         for key, value in updates.items():
             setattr(task, key, value)
+        if tags is not None:
+            await self._set_task_tags(task=task, user_id=user_id, tags=tags or [])
         await self.session.commit()
-        await self.session.refresh(task)
-        return task
+        return await self.get_task(task_id=task.id, user_id=user_id)
 
     async def delete_task(self, task_id: int, user_id: int) -> None:
         task = await self.get_task(task_id=task_id, user_id=user_id)
@@ -75,6 +166,9 @@ class TaskService:
         description: str | None,
         user_id: int,
         files: list,
+        color: str | None = None,
+        assignee_employee_id: int | None = None,
+        tags: list[str] | None = None,
     ) -> Task:
         if len(files) > self.MAX_FILES_PER_TASK:
             raise HTTPException(
@@ -106,6 +200,9 @@ class TaskService:
                 )
             )
 
+        if assignee_employee_id is not None:
+            await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(assignee_employee_id))
+
         task = Task(
             title=title,
             description=description,
@@ -115,9 +212,12 @@ class TaskService:
             user_id=user_id,
             is_favorite=True,
             section="inbox",
+            color=color.strip() if color else None,
+            assignee_employee_id=assignee_employee_id,
             attachments=file_models,
         )
         self.session.add(task)
+        await self.session.flush()
+        await self._set_task_tags(task=task, user_id=user_id, tags=tags or [])
         await self.session.commit()
-        await self.session.refresh(task)
-        return task
+        return await self.get_task(task_id=task.id, user_id=user_id)

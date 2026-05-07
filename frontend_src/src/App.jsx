@@ -1061,6 +1061,9 @@ function TasksPage({ token, onLogout }) {
   const [modalMode, setModalMode] = useState("inbox"); // inbox | scheduled
   const [modalStartAt, setModalStartAt] = useState("");
   const [modalEndAt, setModalEndAt] = useState("");
+  const [modalColor, setModalColor] = useState("");
+  const [modalTagsDraft, setModalTagsDraft] = useState("");
+  const [modalAssigneeEmployeeId, setModalAssigneeEmployeeId] = useState("");
   const [timeRailWidth, setTimeRailWidth] = useState(300);
   const [isTimeRailOpen, setIsTimeRailOpen] = useState(true);
   const [isNavOpen, setIsNavOpen] = useState(false);
@@ -1084,6 +1087,7 @@ function TasksPage({ token, onLogout }) {
   const [showCardModal, setShowCardModal] = useState(false);
   const [cardDraft, setCardDraft] = useState({ id: null, column_id: null, title: "", description: "" });
   const [cardFormError, setCardFormError] = useState("");
+  const [draggedBoardCardId, setDraggedBoardCardId] = useState(null);
   const [isEditingBoardName, setIsEditingBoardName] = useState(false);
   const [boardNameDraft, setBoardNameDraft] = useState("");
   const [showAddBoardModal, setShowAddBoardModal] = useState(false);
@@ -1535,6 +1539,14 @@ function TasksPage({ token, onLogout }) {
     setToast({ message });
   }
 
+  function normalizeTagsInput(value) {
+    return String(value || "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 10);
+  }
+
   function handleCalendarSelect(date) {
     const normalized = startOfDay(date);
     setSelectedDate(normalized);
@@ -1849,6 +1861,9 @@ function TasksPage({ token, onLogout }) {
     if (!title) return;
     setError("");
     try {
+      const tags = normalizeTagsInput(modalTagsDraft);
+      const assigneeId = modalAssigneeEmployeeId ? Number(modalAssigneeEmployeeId) : null;
+      const color = modalColor.trim() || null;
       if (modalMode === "scheduled") {
         const startIso = normalizeDueDate(modalStartAt);
         const endIso = normalizeDueDate(modalEndAt);
@@ -1862,18 +1877,27 @@ function TasksPage({ token, onLogout }) {
             status: "todo",
             priority: "medium",
             due_date: startIso,
+            color,
+            assignee_employee_id: assigneeId,
+            tags,
           }),
         });
       } else {
         const formData = new FormData();
         formData.append("title", title);
         formData.append("description", modalDescription.trim());
+        formData.append("color", color || "");
+        formData.append("assignee_employee_id", assigneeId ? String(assigneeId) : "");
+        formData.append("tags", tags.join(","));
         modalFiles.forEach((file) => formData.append("files", file));
         await authRequestForm("/tasks/inbox", token, formData, { method: "POST" });
       }
       setModalTitle("");
       setModalDescription("");
       setModalFiles([]);
+      setModalColor("");
+      setModalTagsDraft("");
+      setModalAssigneeEmployeeId("");
       setShowCreateModal(false);
       setCurrentSection("tasks");
       setToast({ message: modalMode === "scheduled" ? "Задача добавлена в расписание" : "Задача добавлена во «Входящие»" });
@@ -2207,6 +2231,19 @@ function TasksPage({ token, onLogout }) {
     }
   }
 
+  async function moveBoardCard(cardId, targetColumnId) {
+    if (!cardId || !targetColumnId) return;
+    try {
+      await authRequest(`/boards/cards/${cardId}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ column_id: Number(targetColumnId) }),
+      });
+      await loadActiveBoard(activeBoardId);
+    } catch (err) {
+      setBoardsError(err.message);
+    }
+  }
+
   return (
     <main
       className={`workspace ${showTimeRail && isTimeRailOpen ? "" : "workspace-time-collapsed"}`}
@@ -2220,6 +2257,9 @@ function TasksPage({ token, onLogout }) {
             setModalMode("inbox");
             setModalStartAt("");
             setModalEndAt("");
+            setModalColor("");
+            setModalTagsDraft("");
+            setModalAssigneeEmployeeId("");
             setModalTitle("");
             setModalDescription("");
             setModalFiles([]);
@@ -2839,9 +2879,24 @@ function TasksPage({ token, onLogout }) {
                       <span />
                     </label>
                     <div className="inbox-text">
-                      <p>{task.title}</p>
+                      <div className="inbox-title-row">
+                        {task.color ? <span className={`task-color-dot task-color-${task.color}`} aria-hidden="true" /> : null}
+                        <p>{task.title}</p>
+                      </div>
+                      {!!(task.tags && task.tags.length) && (
+                        <div className="task-tags-row">
+                          {task.tags.slice(0, 6).map((tag) => (
+                            <span key={tag} className="task-tag-chip">#{tag}</span>
+                          ))}
+                        </div>
+                      )}
                       <small>{task.description || " "}</small>
                       {task.due_date ? <small className="inbox-due">{formatDueDate(task.due_date)}</small> : null}
+                      {task.assignee_employee_id ? (
+                        <small className="inbox-due">
+                          Исполнитель: {teamMembers.find((m) => String(m.employee_pk) === String(task.assignee_employee_id))?.full_name || "—"}
+                        </small>
+                      ) : null}
                       <div className="task-access-row">
                         {getTaskAssignees(task.id).map((member) => (
                           <span key={member.id} className="task-access-chip" title={`${member.full_name} (${member.email})`}>
@@ -3108,7 +3163,16 @@ function TasksPage({ token, onLogout }) {
             )}
             <div className="boards-grid">
               {filteredBoardColumns.map((column) => (
-                <article key={column.id} className="board-column">
+                <article
+                  key={column.id}
+                  className="board-column"
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (!draggedBoardCardId) return;
+                    moveBoardCard(draggedBoardCardId, column.id);
+                    setDraggedBoardCardId(null);
+                  }}
+                >
                   <h3>{column.title}</h3>
                   <p>Карточек: {Array.isArray(column.cards) ? column.cards.length : 0}</p>
                   <div className="board-cards">
@@ -3117,6 +3181,9 @@ function TasksPage({ token, onLogout }) {
                         key={card.id}
                         type="button"
                         className="board-card"
+                        draggable
+                        onDragStart={() => setDraggedBoardCardId(card.id)}
+                        onDragEnd={() => setDraggedBoardCardId(null)}
                         onClick={() => openEditCard(card)}
                         title="Открыть карточку"
                       >
@@ -3331,6 +3398,56 @@ function TasksPage({ token, onLogout }) {
                   value={modalDescription}
                   onChange={(e) => setModalDescription(e.target.value)}
                 />
+
+                <div className="task-modal-meta">
+                  <label className="task-modal-label task-modal-label-with-icon">
+                    <span className="task-modal-label-icon" aria-hidden="true">🎨</span>
+                    Цвет
+                  </label>
+                  <div className="task-color-row">
+                    {["", "red", "orange", "yellow", "green", "blue", "purple", "gray"].map((value) => (
+                      <button
+                        key={value || "none"}
+                        type="button"
+                        className={`task-color-swatch ${modalColor === value ? "task-color-swatch-active" : ""} ${value ? `task-color-${value}` : "task-color-none"}`}
+                        onClick={() => setModalColor(value)}
+                        aria-label={value ? `Цвет ${value}` : "Без цвета"}
+                        title={value ? `Цвет: ${value}` : "Без цвета"}
+                      />
+                    ))}
+                  </div>
+
+                  <label className="task-modal-label task-modal-label-with-icon">
+                    <span className="task-modal-label-icon" aria-hidden="true">🏷</span>
+                    Метки (через запятую)
+                  </label>
+                  <input
+                    type="text"
+                    className="task-modal-title"
+                    placeholder="например: bug, urgent"
+                    value={modalTagsDraft}
+                    onChange={(e) => setModalTagsDraft(e.target.value)}
+                  />
+
+                  <label className="task-modal-label task-modal-label-with-icon">
+                    <span className="task-modal-label-icon" aria-hidden="true">👤</span>
+                    Исполнитель
+                  </label>
+                  <select
+                    className="task-modal-select"
+                    value={modalAssigneeEmployeeId}
+                    onChange={(e) => setModalAssigneeEmployeeId(e.target.value)}
+                  >
+                    <option value="">Не назначен</option>
+                    {teamMembers
+                      .filter((m) => m && m.employee_pk)
+                      .map((member) => (
+                        <option key={member.employee_pk} value={String(member.employee_pk)}>
+                          {member.full_name} ({member.email})
+                        </option>
+                      ))}
+                  </select>
+                </div>
 
                 {modalMode === "scheduled" ? (
                   <div className="task-modal-schedule">
@@ -3722,7 +3839,8 @@ function TasksPage({ token, onLogout }) {
                   </button>
                 )}
                 <button type="submit" className="task-modal-btn task-modal-submit" disabled={!String(cardDraft.title || "").trim()}>
-                  Сохранить
+                  <span aria-hidden="true">✓</span>
+                  <span className="sr-only">Сохранить</span>
                 </button>
               </aside>
             </form>

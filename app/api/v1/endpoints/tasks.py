@@ -25,16 +25,23 @@ async def create_task(
 async def create_inbox_task(
     title: str = Form(...),
     description: str = Form(default=""),
+    color: str | None = Form(default=None),
+    assignee_employee_id: int | None = Form(default=None),
+    tags: str = Form(default=""),
     files: list[UploadFile] = File(default=[]),
     session: AsyncSession = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ) -> TaskRead:
     service = TaskService(session)
+    tag_list = [item.strip() for item in (tags or "").split(",") if item.strip()]
     task = await service.create_inbox_task(
         title=title.strip(),
         description=description.strip() or None,
         user_id=current_user.id,
         files=files,
+        color=color,
+        assignee_employee_id=assignee_employee_id,
+        tags=tag_list,
     )
     return TaskRead.model_validate(task)
 

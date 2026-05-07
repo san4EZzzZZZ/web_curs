@@ -41,6 +41,8 @@ async def on_startup() -> None:
         await connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS marketing_consent BOOLEAN NOT NULL DEFAULT FALSE"))
         await connection.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS is_favorite BOOLEAN NOT NULL DEFAULT FALSE"))
         await connection.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS section VARCHAR(50) NOT NULL DEFAULT 'tasks'"))
+        await connection.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS color VARCHAR(32)"))
+        await connection.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assignee_employee_id INTEGER"))
         await connection.execute(text("ALTER TABLE employee_departments ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'member'"))
 
 

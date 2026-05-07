@@ -871,6 +871,18 @@ textarea {
   color: var(--ink);
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .top-tools-panel {
   margin-top: 10px;
   display: grid;
@@ -1562,6 +1574,36 @@ textarea {
   font-weight: 700;
 }
 
+.inbox-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.task-color-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+}
+
+.task-tags-row {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.task-tag-chip {
+  border: 1px solid var(--line);
+  background: #fffaf2;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-weight: 800;
+  font-size: 0.86rem;
+}
+
 .inbox-text small {
   display: block;
   margin-top: 6px;
@@ -2062,6 +2104,10 @@ textarea {
   cursor: pointer;
   display: grid;
   gap: 6px;
+}
+
+.board-card:active {
+  cursor: grabbing;
 }
 
 .board-card:hover {
@@ -2641,6 +2687,60 @@ textarea {
   color: var(--ink);
   border-radius: 10px;
 }
+
+.task-modal-select {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 1rem;
+}
+
+.task-modal-meta {
+  margin-top: 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.task-color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.task-color-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  cursor: pointer;
+}
+
+.task-color-swatch-active {
+  box-shadow: 0 0 0 2px rgba(16, 87, 255, 0.18);
+}
+
+.task-color-none {
+  background: repeating-linear-gradient(
+    45deg,
+    #ffffff,
+    #ffffff 4px,
+    #f0e7da 4px,
+    #f0e7da 8px
+  );
+}
+
+.task-color-red { background: #ff5c5c; border-color: transparent; }
+.task-color-orange { background: #ff8a3d; border-color: transparent; }
+.task-color-yellow { background: #ffc83d; border-color: transparent; }
+.task-color-green { background: #33c36b; border-color: transparent; }
+.task-color-blue { background: #4b84ff; border-color: transparent; }
+.task-color-purple { background: #a15bff; border-color: transparent; }
+.task-color-gray { background: #9aa3ad; border-color: transparent; }
 
 .task-modal-title {
   font-size: 1.9rem;

@@ -13,6 +13,9 @@ class TaskBase(BaseModel):
     due_date: datetime | None = None
     is_favorite: bool = False
     section: str = "tasks"
+    color: str | None = None
+    assignee_employee_id: int | None = None
+    tags: list[str] = []
 
 
 class TaskCreate(TaskBase):
@@ -25,6 +28,9 @@ class TaskUpdate(BaseModel):
     status: TaskStatus | None = None
     priority: TaskPriority | None = None
     due_date: datetime | None = None
+    color: str | None = None
+    assignee_employee_id: int | None = None
+    tags: list[str] | None = None
 
 
 class TaskFileRead(BaseModel):

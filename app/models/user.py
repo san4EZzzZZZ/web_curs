@@ -24,3 +24,8 @@ class User(Base):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+    task_tags: Mapped[list["TaskTag"]] = relationship(
+        back_populates="owner",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )

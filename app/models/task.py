@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from datetime import datetime
 from enum import StrEnum
 
@@ -34,11 +36,36 @@ class Task(Base):
     due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_favorite: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     section: Mapped[str] = mapped_column(String(50), nullable=False, default="tasks")
+    color: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    assignee_employee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     owner: Mapped["User"] = relationship(back_populates="tasks")
+    assignee: Mapped["Employee | None"] = relationship(lazy="selectin")
     attachments: Mapped[list["TaskFile"]] = relationship(
         back_populates="task",
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+    tag_links: Mapped[list["TaskTagLink"]] = relationship(
+        back_populates="task",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+    @property
+    def tags(self) -> list[str]:
+        links = self.tag_links or []
+        names: list[str] = []
+        for link in links:
+            tag = getattr(link, "tag", None)
+            if tag is None:
+                continue
+            name = getattr(tag, "name", None)
+            if name:
+                names.append(name)
+        return names

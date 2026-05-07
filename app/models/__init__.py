@@ -9,6 +9,7 @@ from app.models.invite_token import InviteToken
 from app.models.board import Board
 from app.models.board_column import BoardColumn
 from app.models.board_card import BoardCard
+from app.models.task_tag import TaskTag, TaskTagLink
 
 __all__ = [
     "User",
@@ -22,4 +23,6 @@ __all__ = [
     "Board",
     "BoardColumn",
     "BoardCard",
+    "TaskTag",
+    "TaskTagLink",
 ]
