@@ -10,6 +10,12 @@ const STORAGE_KEY = "tms_token";
 const TEAM_STORAGE_KEY = "tms_team_members";
 const TASK_ACCESS_STORAGE_KEY = "tms_task_access";
 
+function withBasePath(path) {
+  const base = String(import.meta.env.BASE_URL || "/").replace(/\/+$/, "");
+  const cleanPath = `/${String(path || "").replace(/^\/+/, "")}`;
+  return base ? `${base}${cleanPath}` : cleanPath;
+}
+
 const initialTaskForm = {
   title: "",
   description: "",
@@ -84,6 +90,13 @@ function mapPriority(priority) {
 function formatTodayLabel() {
   const weekday = new Date().toLocaleDateString("ru-RU", { weekday: "short" }).replace(".", "");
   return `Сегодня, ${weekday}`;
+}
+
+function formatDateWithWeekday(date) {
+  if (!date) return "";
+  const dayMonth = date.toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+  const weekday = date.toLocaleDateString("ru-RU", { weekday: "short" }).replace(".", "");
+  return `${dayMonth}, ${weekday}`;
 }
 
 function startOfDay(date) {
@@ -239,7 +252,7 @@ async function request(path, options = {}) {
   if (!response.ok) {
     if (response.status === 401) {
       localStorage.removeItem(STORAGE_KEY);
-      window.location.assign("/login");
+      window.location.assign(withBasePath("/login"));
     }
     throw new Error(formatApiError(payload.detail) || `HTTP ${response.status}`);
   }
@@ -249,7 +262,7 @@ async function request(path, options = {}) {
 async function authRequest(path, token, options = {}) {
   if (!token) {
     localStorage.removeItem(STORAGE_KEY);
-    window.location.assign("/login");
+    window.location.assign(withBasePath("/login"));
     throw new Error("Нужна авторизация");
   }
   return request(path, {
@@ -264,7 +277,7 @@ async function authRequest(path, token, options = {}) {
 async function authRequestForm(path, token, formData, options = {}) {
   if (!token) {
     localStorage.removeItem(STORAGE_KEY);
-    window.location.assign("/login");
+    window.location.assign(withBasePath("/login"));
     throw new Error("Нужна авторизация");
   }
   const response = await fetch(path, {
@@ -279,7 +292,7 @@ async function authRequestForm(path, token, formData, options = {}) {
   if (!response.ok) {
     if (response.status === 401) {
       localStorage.removeItem(STORAGE_KEY);
-      window.location.assign("/login");
+      window.location.assign(withBasePath("/login"));
     }
     throw new Error(formatApiError(payload.detail) || `HTTP ${response.status}`);
   }
@@ -1129,7 +1142,7 @@ function TasksPage({ token, onLogout }) {
     if (taskView === "inbox") return "Входящие";
     if (taskView === "overdue") return "Просрочено";
     if (taskView === "date" && selectedDate) {
-      return selectedDate.toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+      return formatDateWithWeekday(selectedDate);
     }
     return formatTodayLabel();
   }, [taskView, selectedDate]);

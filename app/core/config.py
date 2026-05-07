@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     reset_token_secret: str = "CHANGE_ME_RESET"
     reset_token_expire_hours: int = 12
     app_base_url: str = "http://localhost:5173"
+    frontend_base_path: str = "/frontend"
 
     smtp_host: str = "smtp.yandex.ru"
     smtp_port: int = 465

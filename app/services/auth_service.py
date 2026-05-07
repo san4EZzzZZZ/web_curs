@@ -186,6 +186,8 @@ class AuthService:
 
     @staticmethod
     def _resolve_frontend_base_url(frontend_base_url: str | None) -> str:
+        configured_base_path = f"/{settings.frontend_base_path.strip('/')}" if settings.frontend_base_path.strip("/") else ""
+
         def normalize(raw: str | None) -> str | None:
             value = (raw or "").strip()
             if not value:
@@ -193,11 +195,16 @@ class AuthService:
             parsed = urlparse(value)
             if parsed.scheme and parsed.netloc:
                 base = f"{parsed.scheme}://{parsed.netloc}"
-                first_segment = ""
+                first_segment = configured_base_path
                 path_parts = [part for part in parsed.path.split("/") if part]
-                if path_parts and path_parts[0] == "frontend":
-                    first_segment = "/frontend"
+                if path_parts:
+                    detected = f"/{path_parts[0]}"
+                    if configured_base_path and detected == configured_base_path:
+                        first_segment = configured_base_path
                 return f"{base}{first_segment}".rstrip("/")
             return None
 
-        return normalize(frontend_base_url) or settings.app_base_url.rstrip("/")
+        fallback = settings.app_base_url.rstrip("/")
+        if configured_base_path and not fallback.endswith(configured_base_path):
+            fallback = f"{fallback}{configured_base_path}"
+        return normalize(frontend_base_url) or fallback
