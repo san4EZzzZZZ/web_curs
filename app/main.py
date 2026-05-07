@@ -8,7 +8,18 @@ from sqlalchemy import text
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.db.database import Base, engine
-from app.models import Department, Employee, EmployeeDepartment, InviteToken, Task, TaskFile, User
+from app.models import (
+    Board,
+    BoardCard,
+    BoardColumn,
+    Department,
+    Employee,
+    EmployeeDepartment,
+    InviteToken,
+    Task,
+    TaskFile,
+    User,
+)
 
 settings = get_settings()
 

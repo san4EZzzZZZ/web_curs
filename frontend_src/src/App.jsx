@@ -61,6 +61,18 @@ function normalizeDueDate(value) {
   return date.toISOString();
 }
 
+function toDateTimeLocalValue(date) {
+  if (!date) return "";
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return "";
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mi = String(d.getMinutes()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
+}
+
 function formatDueDate(value) {
   if (!value) return "Без дедлайна";
   const date = new Date(value);
@@ -1032,6 +1044,10 @@ function TasksPage({ token, onLogout }) {
   const ownerMemberId = useMemo(() => createMemberId(ownerFromToken.email), [ownerFromToken.email]);
   const [tasks, setTasks] = useState([]);
   const [filterStatus, setFilterStatus] = useState("all");
+  const [taskSortOrder, setTaskSortOrder] = useState("asc"); // asc | desc
+  const [isTopFilterOpen, setIsTopFilterOpen] = useState(false);
+  const [isTopSortOpen, setIsTopSortOpen] = useState(false);
+  const [isTopMoreOpen, setIsTopMoreOpen] = useState(false);
   const [form, setForm] = useState(initialTaskForm);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -1042,16 +1058,34 @@ function TasksPage({ token, onLogout }) {
   const [modalTitle, setModalTitle] = useState("");
   const [modalDescription, setModalDescription] = useState("");
   const [modalFiles, setModalFiles] = useState([]);
+  const [modalMode, setModalMode] = useState("inbox"); // inbox | scheduled
+  const [modalStartAt, setModalStartAt] = useState("");
+  const [modalEndAt, setModalEndAt] = useState("");
   const [timeRailWidth, setTimeRailWidth] = useState(300);
   const [isTimeRailOpen, setIsTimeRailOpen] = useState(true);
   const [isNavOpen, setIsNavOpen] = useState(false);
   const [currentSection, setCurrentSection] = useState("tasks");
   const [taskView, setTaskView] = useState("today");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [boards, setBoards] = useState([{ id: "default", name: "Как работают доски" }]);
-  const [activeBoardId, setActiveBoardId] = useState("default");
+  const [boards, setBoards] = useState([]);
+  const [activeBoardId, setActiveBoardId] = useState(null);
+  const [activeBoard, setActiveBoard] = useState(null);
+  const [boardsLoading, setBoardsLoading] = useState(false);
+  const [boardsError, setBoardsError] = useState("");
+  const [boardsSearch, setBoardsSearch] = useState("");
+  const [boardsFilter, setBoardsFilter] = useState("all"); // all | with_description | without_description
+  const [isBoardsSearchOpen, setIsBoardsSearchOpen] = useState(false);
+  const [isBoardsPeopleOpen, setIsBoardsPeopleOpen] = useState(false);
+  const [isBoardsFilterOpen, setIsBoardsFilterOpen] = useState(false);
+  const [isBoardsSettingsOpen, setIsBoardsSettingsOpen] = useState(false);
+  const [showAddColumnModal, setShowAddColumnModal] = useState(false);
+  const [columnForm, setColumnForm] = useState({ title: "" });
+  const [columnFormError, setColumnFormError] = useState("");
+  const [showCardModal, setShowCardModal] = useState(false);
+  const [cardDraft, setCardDraft] = useState({ id: null, column_id: null, title: "", description: "" });
+  const [cardFormError, setCardFormError] = useState("");
   const [isEditingBoardName, setIsEditingBoardName] = useState(false);
-  const [boardNameDraft, setBoardNameDraft] = useState("Как работают доски");
+  const [boardNameDraft, setBoardNameDraft] = useState("");
   const [showAddBoardModal, setShowAddBoardModal] = useState(false);
   const [boardForm, setBoardForm] = useState({ name: "" });
   const [boardFormError, setBoardFormError] = useState("");
@@ -1066,6 +1100,9 @@ function TasksPage({ token, onLogout }) {
   const [isResizingTimeRail, setIsResizingTimeRail] = useState(false);
   const [nowLineTop, setNowLineTop] = useState(0);
   const timeRailRef = useRef(null);
+  const [isScheduleSelecting, setIsScheduleSelecting] = useState(false);
+  const [scheduleSelection, setScheduleSelection] = useState(null); // { startIndex, endIndex }
+  const scheduleStartIndexRef = useRef(null);
   const assigneeMenuRef = useRef(null);
   const [teamSearch, setTeamSearch] = useState("");
   const [teamNotice, setTeamNotice] = useState("");
@@ -1155,28 +1192,56 @@ function TasksPage({ token, onLogout }) {
   }, [calendarMonth]);
 
   const visibleTasks = useMemo(() => {
+    const applySortAndFilter = (list) => {
+      const statusFiltered = filterStatus === "all" ? list : list.filter((task) => task.status === filterStatus);
+      const sorted = statusFiltered.sort((a, b) => {
+        const aTime = a.due_date ? new Date(a.due_date).getTime() : 0;
+        const bTime = b.due_date ? new Date(b.due_date).getTime() : 0;
+        return aTime - bTime;
+      });
+      return taskSortOrder === "asc" ? sorted : sorted.reverse();
+    };
     if (taskView === "inbox") {
-      return tasks.filter((task) => task.section === "inbox");
+      const list = tasks.filter((task) => task.section === "inbox");
+      return filterStatus === "all" ? list : list.filter((task) => task.status === filterStatus);
     }
     if (taskView === "overdue") {
       const now = Date.now();
-      return tasks.filter((task) => task.due_date && new Date(task.due_date).getTime() < now && task.status !== "done");
+      return applySortAndFilter(
+        tasks.filter((task) => task.due_date && new Date(task.due_date).getTime() < now && task.status !== "done")
+      );
     }
     if (taskView === "date") {
-      return tasks.filter((task) => {
+      return applySortAndFilter(
+        tasks.filter((task) => {
+          if (!task.due_date) return false;
+          const parsed = new Date(task.due_date);
+          if (Number.isNaN(parsed.getTime())) return false;
+          return dateKey(startOfDay(parsed)) === selectedKey;
+        })
+      );
+    }
+    return applySortAndFilter(
+      tasks.filter((task) => {
+        if (!task.due_date) return false;
+        const parsed = new Date(task.due_date);
+        if (Number.isNaN(parsed.getTime())) return false;
+        return dateKey(startOfDay(parsed)) === todayKey;
+      })
+    );
+  }, [tasks, taskView, selectedKey, todayKey, filterStatus, taskSortOrder]);
+
+  const tasksForSelectedDate = useMemo(() => {
+    if (!selectedDate) return [];
+    return tasks
+      .filter((task) => {
         if (!task.due_date) return false;
         const parsed = new Date(task.due_date);
         if (Number.isNaN(parsed.getTime())) return false;
         return dateKey(startOfDay(parsed)) === selectedKey;
-      });
-    }
-    return tasks.filter((task) => {
-      if (!task.due_date) return false;
-      const parsed = new Date(task.due_date);
-      if (Number.isNaN(parsed.getTime())) return false;
-      return dateKey(startOfDay(parsed)) === todayKey;
-    });
-  }, [tasks, taskView, selectedKey, todayKey]);
+      })
+      .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime());
+  }, [tasks, selectedDate, selectedKey]);
 
   const taskTitle = useMemo(() => {
     if (taskView === "inbox") return "Входящие";
@@ -1206,29 +1271,37 @@ function TasksPage({ token, onLogout }) {
     });
   }, [teamMembers, teamSearch, selectedDepartmentId]);
 
-  const monthTitle = "Май 2026";
+  const monthTitle = useMemo(() => formatMonthTitle(calendarMonth), [calendarMonth]);
   const weekDays = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
   const calendarCells = useMemo(() => {
     const cells = [];
-    const first = new Date(2026, 4, 1);
+    const year = calendarMonth.getFullYear();
+    const month = calendarMonth.getMonth();
+    const first = new Date(year, month, 1);
     const shift = (first.getDay() + 6) % 7;
-    const daysInMonth = new Date(2026, 5, 0).getDate();
-    const prevMonthDays = new Date(2026, 4, 0).getDate();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const prevMonthDays = new Date(year, month, 0).getDate();
 
     for (let i = 0; i < 42; i += 1) {
+      let day;
+      let inMonth = true;
       if (i < shift) {
-        cells.push({ day: prevMonthDays - shift + i + 1, muted: true });
-        continue;
-      }
-      const currentDay = i - shift + 1;
-      if (currentDay <= daysInMonth) {
-        cells.push({ day: currentDay, muted: false });
+        day = prevMonthDays - shift + i + 1;
+        inMonth = false;
       } else {
-        cells.push({ day: currentDay - daysInMonth, muted: true });
+        const currentDay = i - shift + 1;
+        if (currentDay <= daysInMonth) {
+          day = currentDay;
+        } else {
+          day = currentDay - daysInMonth;
+          inMonth = false;
+        }
       }
+      const date = new Date(year, month + (inMonth ? 0 : (i < shift ? -1 : 1)), day);
+      cells.push({ date, inMonth });
     }
     return cells;
-  }, []);
+  }, [calendarMonth]);
 
   async function loadTasks() {
     setLoading(true);
@@ -1246,6 +1319,58 @@ function TasksPage({ token, onLogout }) {
   useEffect(() => {
     loadTasks();
   }, [token]);
+
+  async function loadBoards() {
+    setBoardsLoading(true);
+    setBoardsError("");
+    try {
+      const data = await authRequest("/boards", token, { method: "GET" });
+      let list = Array.isArray(data) ? data : [];
+      if (!list.length) {
+        const created = await authRequest("/boards", token, {
+          method: "POST",
+          body: JSON.stringify({ name: "Как работают доски", with_default_columns: true }),
+        });
+        list = created ? [created] : [];
+      }
+      setBoards(list);
+      setActiveBoardId((prev) => {
+        if (prev && list.some((b) => String(b.id) === String(prev))) return prev;
+        return list[0]?.id ?? null;
+      });
+    } catch (err) {
+      setBoardsError(err.message);
+    } finally {
+      setBoardsLoading(false);
+    }
+  }
+
+  async function loadActiveBoard(boardId) {
+    if (!boardId) return;
+    setBoardsError("");
+    try {
+      const data = await authRequest(`/boards/${boardId}`, token, { method: "GET" });
+      setActiveBoard(data || null);
+    } catch (err) {
+      setBoardsError(err.message);
+      setActiveBoard(null);
+    }
+  }
+
+  useEffect(() => {
+    loadBoards();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  useEffect(() => {
+    if (currentSection !== "boards") return;
+    if (!activeBoardId) {
+      setActiveBoard(null);
+      return;
+    }
+    loadActiveBoard(activeBoardId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSection, activeBoardId, token]);
 
   useEffect(() => {
     let active = true;
@@ -1720,17 +1845,34 @@ function TasksPage({ token, onLogout }) {
     if (!title) return;
     setError("");
     try {
-      const formData = new FormData();
-      formData.append("title", title);
-      formData.append("description", modalDescription.trim());
-      modalFiles.forEach((file) => formData.append("files", file));
-      await authRequestForm("/tasks/inbox", token, formData, { method: "POST" });
+      if (modalMode === "scheduled") {
+        const startIso = normalizeDueDate(modalStartAt);
+        const endIso = normalizeDueDate(modalEndAt);
+        const rangeLine = startIso && endIso ? `⏱ ${new Date(startIso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}–${new Date(endIso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}` : "";
+        const description = modalDescription.trim();
+        await authRequest("/tasks", token, {
+          method: "POST",
+          body: JSON.stringify({
+            title,
+            description: (rangeLine ? `${rangeLine}\n${description}` : description) || null,
+            status: "todo",
+            priority: "medium",
+            due_date: startIso,
+          }),
+        });
+      } else {
+        const formData = new FormData();
+        formData.append("title", title);
+        formData.append("description", modalDescription.trim());
+        modalFiles.forEach((file) => formData.append("files", file));
+        await authRequestForm("/tasks/inbox", token, formData, { method: "POST" });
+      }
       setModalTitle("");
       setModalDescription("");
       setModalFiles([]);
       setShowCreateModal(false);
       setCurrentSection("tasks");
-      setToast({ sectionLabel: "Входящие" });
+      setToast({ sectionLabel: modalMode === "scheduled" ? "Сегодня" : "Входящие" });
       await loadTasks();
     } catch (err) {
       setError(err.message);
@@ -1802,6 +1944,71 @@ function TasksPage({ token, onLogout }) {
   }, [isResizingTimeRail]);
 
   useEffect(() => {
+    if (!isScheduleSelecting) return;
+
+    function getSlotIndex(event) {
+      const el = document.elementFromPoint(event.clientX, event.clientY);
+      const row = el?.closest ? el.closest(".time-grid-row") : null;
+      const raw = row?.dataset?.index;
+      const idx = raw !== undefined ? Number(raw) : NaN;
+      if (!Number.isFinite(idx)) return null;
+      return Math.max(0, Math.min(47, idx));
+    }
+
+    function onMouseMove(event) {
+      const idx = getSlotIndex(event);
+      if (idx === null) return;
+      const start = scheduleStartIndexRef.current;
+      if (start === null || start === undefined) return;
+      const startIndex = Math.min(start, idx);
+      const endIndex = Math.max(start, idx);
+      setScheduleSelection({ startIndex, endIndex });
+    }
+
+    function onMouseUp(event) {
+      const idx = getSlotIndex(event);
+      const start = scheduleStartIndexRef.current;
+      scheduleStartIndexRef.current = null;
+      setIsScheduleSelecting(false);
+
+      const finalIdx = idx === null ? start : idx;
+      if (finalIdx === null || finalIdx === undefined) {
+        setScheduleSelection(null);
+        return;
+      }
+
+      const startIndex = Math.min(start, finalIdx);
+      const endIndex = Math.max(start, finalIdx);
+      setScheduleSelection({ startIndex, endIndex });
+
+      const base = selectedDate ? startOfDay(selectedDate) : todayDate;
+      const startMinutes = startIndex * 30;
+      const endMinutes = (endIndex + 1) * 30;
+      const startAt = new Date(base);
+      startAt.setMinutes(startAt.getMinutes() + startMinutes);
+      const endAt = new Date(base);
+      endAt.setMinutes(endAt.getMinutes() + endMinutes);
+
+      setModalMode("scheduled");
+      setModalTitle("");
+      setModalDescription("");
+      setModalFiles([]);
+      setModalStartAt(toDateTimeLocalValue(startAt));
+      setModalEndAt(toDateTimeLocalValue(endAt));
+      setScheduleSelection(null);
+      setShowCreateModal(true);
+    }
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isScheduleSelecting, selectedDate, todayDate]);
+
+  useEffect(() => {
     function updateNow() {
       const now = new Date();
       const minutes = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
@@ -1821,18 +2028,30 @@ function TasksPage({ token, onLogout }) {
   }, []);
 
   const showTimeRail = currentSection !== "calendar" && currentSection !== "team" && currentSection !== "boards";
-  const activeBoard = useMemo(
-    () => boards.find((b) => b.id === activeBoardId) || boards[0],
-    [boards, activeBoardId],
-  );
   const boardTitle = currentSection === "team"
     ? "Сотрудники"
     : (currentSection === "boards" ? (activeBoard?.name || "Доска") : taskTitle);
 
+  const filteredBoardColumns = useMemo(() => {
+    const columns = Array.isArray(activeBoard?.columns) ? activeBoard.columns : [];
+    const query = boardsSearch.trim().toLowerCase();
+    return columns.map((column) => {
+      const cards = Array.isArray(column.cards) ? column.cards : [];
+      const filteredCards = cards.filter((card) => {
+        if (boardsFilter === "with_description" && !String(card.description || "").trim()) return false;
+        if (boardsFilter === "without_description" && String(card.description || "").trim()) return false;
+        if (!query) return true;
+        const hay = `${card.title || ""} ${card.description || ""}`.toLowerCase();
+        return hay.includes(query);
+      });
+      return { ...column, cards: filteredCards };
+    });
+  }, [activeBoard, boardsSearch, boardsFilter]);
+
   useEffect(() => {
     if (currentSection !== "boards") return;
     setBoardNameDraft(activeBoard?.name || "");
-  }, [currentSection, activeBoardId, activeBoard?.name]);
+  }, [currentSection, activeBoard?.name]);
 
   function openAddBoardModal() {
     setBoardForm({ name: "" });
@@ -1840,25 +2059,148 @@ function TasksPage({ token, onLogout }) {
     setShowAddBoardModal(true);
   }
 
-  function addBoard(event) {
+  async function addBoard(event) {
     event.preventDefault();
     const name = boardForm.name.trim();
     if (!name) {
       setBoardFormError("Введите название доски");
       return;
     }
-    const id = `b_${Date.now()}`;
-    setBoards((prev) => [...prev, { id, name }]);
-    setActiveBoardId(id);
-    setShowAddBoardModal(false);
-    setIsEditingBoardName(false);
+
+    try {
+      const created = await authRequest("/boards", token, {
+        method: "POST",
+        body: JSON.stringify({ name, with_default_columns: true }),
+      });
+      setShowAddBoardModal(false);
+      setIsEditingBoardName(false);
+      await loadBoards();
+      if (created?.id) {
+        setActiveBoardId(created.id);
+      }
+    } catch (err) {
+      setBoardFormError(err.message);
+    }
   }
 
-  function saveBoardName() {
+  async function saveBoardName() {
     const next = boardNameDraft.trim();
     if (!next) return;
-    setBoards((prev) => prev.map((b) => (b.id === activeBoardId ? { ...b, name: next } : b)));
-    setIsEditingBoardName(false);
+    if (!activeBoardId) return;
+    try {
+      await authRequest(`/boards/${activeBoardId}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ name: next }),
+      });
+      setIsEditingBoardName(false);
+      await loadBoards();
+      await loadActiveBoard(activeBoardId);
+    } catch (err) {
+      setBoardsError(err.message);
+      setIsEditingBoardName(false);
+    }
+  }
+
+  function openAddColumn() {
+    setColumnForm({ title: "" });
+    setColumnFormError("");
+    setShowAddColumnModal(true);
+  }
+
+  async function addColumn(event) {
+    event.preventDefault();
+    if (!activeBoardId) return;
+    const title = columnForm.title.trim();
+    if (!title) {
+      setColumnFormError("Введите название колонки");
+      return;
+    }
+    try {
+      await authRequest(`/boards/${activeBoardId}/columns`, token, {
+        method: "POST",
+        body: JSON.stringify({ title }),
+      });
+      setShowAddColumnModal(false);
+      await loadActiveBoard(activeBoardId);
+    } catch (err) {
+      setColumnFormError(err.message);
+    }
+  }
+
+  function openCreateCard(columnId) {
+    setCardFormError("");
+    setCardDraft({ id: null, column_id: columnId, title: "", description: "" });
+    setShowCardModal(true);
+  }
+
+  function openEditCard(card) {
+    setCardFormError("");
+    setCardDraft({
+      id: card.id,
+      column_id: card.column_id,
+      title: card.title || "",
+      description: card.description || "",
+    });
+    setShowCardModal(true);
+  }
+
+  async function saveCard(event) {
+    event.preventDefault();
+    const title = String(cardDraft.title || "").trim();
+    if (!title) {
+      setCardFormError("Введите название карточки");
+      return;
+    }
+    if (!cardDraft.column_id) {
+      setCardFormError("Не выбрана колонка");
+      return;
+    }
+    try {
+      if (cardDraft.id) {
+        await authRequest(`/boards/cards/${cardDraft.id}`, token, {
+          method: "PATCH",
+          body: JSON.stringify({
+            title,
+            description: String(cardDraft.description || "").trim() || null,
+            column_id: Number(cardDraft.column_id),
+          }),
+        });
+      } else {
+        await authRequest(`/boards/columns/${cardDraft.column_id}/cards`, token, {
+          method: "POST",
+          body: JSON.stringify({
+            title,
+            description: String(cardDraft.description || "").trim() || null,
+          }),
+        });
+      }
+      setShowCardModal(false);
+      await loadActiveBoard(activeBoardId);
+    } catch (err) {
+      setCardFormError(err.message);
+    }
+  }
+
+  async function deleteCard(cardId) {
+    if (!cardId) return;
+    try {
+      await authRequest(`/boards/cards/${cardId}`, token, { method: "DELETE" });
+      await loadActiveBoard(activeBoardId);
+    } catch (err) {
+      setBoardsError(err.message);
+    }
+  }
+
+  async function deleteActiveBoard() {
+    if (!activeBoardId) return;
+    try {
+      await authRequest(`/boards/${activeBoardId}`, token, { method: "DELETE" });
+      setIsBoardsSettingsOpen(false);
+      await loadBoards();
+      setActiveBoard(null);
+    } catch (err) {
+      setBoardsError(err.message);
+    }
   }
 
   return (
@@ -1867,7 +2209,19 @@ function TasksPage({ token, onLogout }) {
       style={{ gridTemplateColumns: `56px ${isNavOpen ? 320 : 0}px minmax(360px, 1fr) ${showTimeRail ? (isTimeRailOpen ? timeRailWidth : 0) : 0}px` }}
     >
       <aside className="left-rail">
-        <button className="rail-btn" aria-label="Добавить" onClick={() => setShowCreateModal(true)}>
+        <button
+          className="rail-btn"
+          aria-label="Добавить"
+          onClick={() => {
+            setModalMode("inbox");
+            setModalStartAt("");
+            setModalEndAt("");
+            setModalTitle("");
+            setModalDescription("");
+            setModalFiles([]);
+            setShowCreateModal(true);
+          }}
+        >
           <svg className="rail-plus-icon" viewBox="0 0 24 24" role="img" aria-hidden="true">
             <circle cx="12" cy="12" r="8.5" className="rail-plus-bg" />
             <path d="M12 8v8M8 12h8" className="rail-plus-mark" fill="none" strokeWidth="2" strokeLinecap="round" />
@@ -2043,7 +2397,6 @@ function TasksPage({ token, onLogout }) {
         ) : currentSection === "boards" ? (
           <div className="boards-nav">
             <div className="boards-nav-head">
-              <h3>Мои доски</h3>
               <button
                 type="button"
                 className="boards-add-btn"
@@ -2191,9 +2544,32 @@ function TasksPage({ token, onLogout }) {
             </button>
             {currentSection === "calendar" ? (
               <div className="calendar-top-controls">
-                <button type="button" className="month-nav-btn">Сегодня</button>
-                <button type="button" className="month-arrow">‹</button>
-                <button type="button" className="month-arrow">›</button>
+                <button
+                  type="button"
+                  className="month-nav-btn"
+                  onClick={() => {
+                    const now = new Date();
+                    const day = startOfDay(now);
+                    setSelectedDate(day);
+                    setCalendarMonth(new Date(day.getFullYear(), day.getMonth(), 1));
+                  }}
+                >
+                  Сегодня
+                </button>
+                <button
+                  type="button"
+                  className="month-arrow"
+                  onClick={() => setCalendarMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))}
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  className="month-arrow"
+                  onClick={() => setCalendarMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))}
+                >
+                  ›
+                </button>
                 <h1>{monthTitle}</h1>
               </div>
             ) : currentSection === "boards" ? (
@@ -2242,20 +2618,50 @@ function TasksPage({ token, onLogout }) {
               </button>
             ) : currentSection === "boards" ? null : (
               <>
-                <button className="tool-btn tool-icon-btn" type="button" aria-label="Фильтр" title="Фильтр">
+                <button
+                  className={`tool-btn tool-icon-btn ${isTopFilterOpen ? "tool-btn-active" : ""}`}
+                  type="button"
+                  aria-label="Фильтр"
+                  title="Фильтр"
+                  onClick={() => {
+                    setIsTopFilterOpen((v) => !v);
+                    setIsTopSortOpen(false);
+                    setIsTopMoreOpen(false);
+                  }}
+                >
                   <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                     <path d="M4 6h16l-6.5 7.2V19l-3 1v-6.8Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                   </svg>
                 </button>
                 {currentSection !== "calendar" && (
-                  <button className="tool-btn tool-icon-btn" type="button" aria-label="Сортировка" title="Сортировка">
+                  <button
+                    className={`tool-btn tool-icon-btn ${isTopSortOpen ? "tool-btn-active" : ""}`}
+                    type="button"
+                    aria-label="Сортировка"
+                    title="Сортировка"
+                    onClick={() => {
+                      setIsTopSortOpen((v) => !v);
+                      setIsTopFilterOpen(false);
+                      setIsTopMoreOpen(false);
+                    }}
+                  >
                     <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                       <path d="M8 4v14m0 0-3-3m3 3 3-3M16 20V6m0 0-3 3m3-3 3 3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </button>
                 )}
                 {currentSection !== "calendar" && (
-                  <button className="tool-btn tool-icon-btn" type="button" aria-label="Еще" title="Еще">
+                  <button
+                    className={`tool-btn tool-icon-btn ${isTopMoreOpen ? "tool-btn-active" : ""}`}
+                    type="button"
+                    aria-label="Еще"
+                    title="Еще"
+                    onClick={() => {
+                      setIsTopMoreOpen((v) => !v);
+                      setIsTopFilterOpen(false);
+                      setIsTopSortOpen(false);
+                    }}
+                  >
                     <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                       <circle cx="6" cy="12" r="1.8" fill="currentColor" />
                       <circle cx="12" cy="12" r="1.8" fill="currentColor" />
@@ -2281,6 +2687,50 @@ function TasksPage({ token, onLogout }) {
             )}
           </div>
         </header>
+
+        {(currentSection === "tasks" || currentSection === "tasks_legacy") && (isTopFilterOpen || isTopSortOpen || isTopMoreOpen) && (
+          <div className="top-tools-panel">
+            {isTopFilterOpen && (
+              <div className="top-tools-row">
+                <button type="button" className={`boards-filter-chip ${filterStatus === "all" ? "boards-filter-chip-active" : ""}`} onClick={() => setFilterStatus("all")}>
+                  Все
+                </button>
+                <button type="button" className={`boards-filter-chip ${filterStatus === "todo" ? "boards-filter-chip-active" : ""}`} onClick={() => setFilterStatus("todo")}>
+                  To Do
+                </button>
+                <button type="button" className={`boards-filter-chip ${filterStatus === "in_progress" ? "boards-filter-chip-active" : ""}`} onClick={() => setFilterStatus("in_progress")}>
+                  In Progress
+                </button>
+                <button type="button" className={`boards-filter-chip ${filterStatus === "done" ? "boards-filter-chip-active" : ""}`} onClick={() => setFilterStatus("done")}>
+                  Done
+                </button>
+              </div>
+            )}
+            {isTopSortOpen && (
+              <div className="top-tools-row">
+                <button type="button" className={`boards-filter-chip ${taskSortOrder === "asc" ? "boards-filter-chip-active" : ""}`} onClick={() => setTaskSortOrder("asc")}>
+                  По времени ↑
+                </button>
+                <button type="button" className={`boards-filter-chip ${taskSortOrder === "desc" ? "boards-filter-chip-active" : ""}`} onClick={() => setTaskSortOrder("desc")}>
+                  По времени ↓
+                </button>
+              </div>
+            )}
+            {isTopMoreOpen && (
+              <div className="top-tools-row">
+                <button type="button" className="btn btn-ghost" onClick={() => setIsSearchOpen(true)}>
+                  Поиск
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => setCurrentSection("calendar")}>
+                  Календарь
+                </button>
+                <button type="button" className="btn btn-danger" onClick={onLogout}>
+                  Выйти
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {currentSection === "tasks" && (
         <form className="quick-add" onSubmit={createQuickTask}>
@@ -2365,6 +2815,7 @@ function TasksPage({ token, onLogout }) {
                     <div className="inbox-text">
                       <p>{task.title}</p>
                       <small>{task.description || " "}</small>
+                      {task.due_date ? <small className="inbox-due">{formatDueDate(task.due_date)}</small> : null}
                       <div className="task-access-row">
                         {getTaskAssignees(task.id).map((member) => (
                           <span key={member.id} className="task-access-chip" title={`${member.full_name} (${member.email})`}>
@@ -2424,13 +2875,55 @@ function TasksPage({ token, onLogout }) {
               {calendarCells.map((item, index) => {
                 const weekday = index % 7;
                 const isWeekend = weekday === 5 || weekday === 6;
-                const isToday = !item.muted && item.day === 7;
+                const isToday = isSameDay(item.date, todayDate);
+                const key = dateKey(startOfDay(item.date));
                 return (
-                  <div key={`${item.day}-${index}`} className={`month-cell ${item.muted ? "muted" : ""}`}>
-                    <span className={`month-day ${isWeekend ? "weekend" : ""} ${isToday ? "today" : ""}`}>{item.day}</span>
-                  </div>
+                  <button
+                    type="button"
+                    key={`${item.date.toISOString()}-${index}`}
+                    className={`month-cell ${item.inMonth ? "" : "muted"}`}
+                    onClick={() => {
+                      const normalized = startOfDay(item.date);
+                      setSelectedDate(normalized);
+                      if (normalized.getFullYear() !== calendarMonth.getFullYear() || normalized.getMonth() !== calendarMonth.getMonth()) {
+                        setCalendarMonth(new Date(normalized.getFullYear(), normalized.getMonth(), 1));
+                      }
+                    }}
+                  >
+                    <span className={`month-day ${isWeekend ? "weekend" : ""} ${isToday ? "today" : ""}`}>{item.date.getDate()}</span>
+                    {taskDateKeys.has(key) && <span className="month-dot" aria-hidden="true" />}
+                  </button>
                 );
               })}
+            </div>
+            <div className="calendar-day-panel">
+              <div className="calendar-day-head">
+                <h3>{selectedDate ? formatDateWithWeekday(selectedDate) : "Выберите дату"}</h3>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    if (!selectedDate) return;
+                    setCurrentSection("tasks");
+                    setTaskView("date");
+                  }}
+                  disabled={!selectedDate}
+                >
+                  Открыть список
+                </button>
+              </div>
+              {!tasksForSelectedDate.length ? (
+                <p className="empty">На этот день задач нет.</p>
+              ) : (
+                <div className="calendar-day-list">
+                  {tasksForSelectedDate.map((task) => (
+                    <div key={task.id} className="calendar-task">
+                      <p className="calendar-task-title">{task.title}</p>
+                      <small className="calendar-task-time">{formatDueDate(task.due_date)}</small>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </section>
         )}
@@ -2438,27 +2931,70 @@ function TasksPage({ token, onLogout }) {
         {currentSection === "boards" && (
           <section className="boards-page">
             <div className="boards-header">
-              <h2>Мои доски</h2>
               <div className="boards-header-actions">
-                <button className="tool-btn tool-icon-btn" type="button" aria-label="Поиск" title="Поиск">
+                <button
+                  className={`tool-btn tool-icon-btn ${isBoardsSearchOpen ? "tool-btn-active" : ""}`}
+                  type="button"
+                  aria-label="Поиск"
+                  title="Поиск"
+                  onClick={() => {
+                    setIsBoardsSearchOpen((value) => !value);
+                    setIsBoardsFilterOpen(false);
+                    setIsBoardsSettingsOpen(false);
+                    setIsBoardsPeopleOpen(false);
+                  }}
+                >
                   <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                     <circle cx="11" cy="11" r="5.7" fill="none" stroke="currentColor" strokeWidth="2" />
                     <path d="M16 16l4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                   </svg>
                 </button>
-                <button className="tool-btn tool-icon-btn" type="button" aria-label="Участники" title="Участники">
+                <button
+                  className={`tool-btn tool-icon-btn ${isBoardsPeopleOpen ? "tool-btn-active" : ""}`}
+                  type="button"
+                  aria-label="Участники"
+                  title="Участники"
+                  onClick={() => {
+                    setIsBoardsPeopleOpen((value) => !value);
+                    setIsBoardsSearchOpen(false);
+                    setIsBoardsFilterOpen(false);
+                    setIsBoardsSettingsOpen(false);
+                  }}
+                >
                   <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                     <circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
                     <circle cx="16" cy="10" r="2.3" fill="none" stroke="currentColor" strokeWidth="2" />
                     <path d="M4.8 19c.5-2.4 2.6-4 5.2-4s4.7 1.6 5.2 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                   </svg>
                 </button>
-                <button className="tool-btn tool-icon-btn" type="button" aria-label="Фильтр" title="Фильтр">
+                <button
+                  className={`tool-btn tool-icon-btn ${isBoardsFilterOpen ? "tool-btn-active" : ""}`}
+                  type="button"
+                  aria-label="Фильтр"
+                  title="Фильтр"
+                  onClick={() => {
+                    setIsBoardsFilterOpen((value) => !value);
+                    setIsBoardsSearchOpen(false);
+                    setIsBoardsPeopleOpen(false);
+                    setIsBoardsSettingsOpen(false);
+                  }}
+                >
                   <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                     <path d="M4 6h16l-6.5 7.2V19l-3 1v-6.8Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                   </svg>
                 </button>
-                <button className="tool-btn tool-icon-btn" type="button" aria-label="Настройки" title="Настройки">
+                <button
+                  className={`tool-btn tool-icon-btn ${isBoardsSettingsOpen ? "tool-btn-active" : ""}`}
+                  type="button"
+                  aria-label="Настройки"
+                  title="Настройки"
+                  onClick={() => {
+                    setIsBoardsSettingsOpen((value) => !value);
+                    setIsBoardsSearchOpen(false);
+                    setIsBoardsPeopleOpen(false);
+                    setIsBoardsFilterOpen(false);
+                  }}
+                >
                   <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                     <path d="M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z" fill="none" stroke="currentColor" strokeWidth="2" />
                     <path d="M4 12h2m12 0h2M12 4v2m0 12v2M6.3 6.3l1.4 1.4m8.6 8.6 1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -2466,29 +3002,118 @@ function TasksPage({ token, onLogout }) {
                 </button>
               </div>
             </div>
+
+            {boardsError && <p className="error auth-error">{boardsError}</p>}
+            {boardsLoading && <p className="hint">Загрузка досок...</p>}
+
+            {isBoardsSearchOpen && (
+              <div className="boards-search-row">
+                <input
+                  className="boards-search-input"
+                  type="text"
+                  placeholder="Поиск по карточкам"
+                  value={boardsSearch}
+                  onChange={(e) => setBoardsSearch(e.target.value)}
+                />
+              </div>
+            )}
+
+            {isBoardsFilterOpen && (
+              <div className="boards-filter-row">
+                <button
+                  type="button"
+                  className={`boards-filter-chip ${boardsFilter === "all" ? "boards-filter-chip-active" : ""}`}
+                  onClick={() => setBoardsFilter("all")}
+                >
+                  Все
+                </button>
+                <button
+                  type="button"
+                  className={`boards-filter-chip ${boardsFilter === "with_description" ? "boards-filter-chip-active" : ""}`}
+                  onClick={() => setBoardsFilter("with_description")}
+                >
+                  С описанием
+                </button>
+                <button
+                  type="button"
+                  className={`boards-filter-chip ${boardsFilter === "without_description" ? "boards-filter-chip-active" : ""}`}
+                  onClick={() => setBoardsFilter("without_description")}
+                >
+                  Без описания
+                </button>
+              </div>
+            )}
+
+            {isBoardsPeopleOpen && (
+              <div className="boards-people-row">
+                <p className="boards-people-title">Участники</p>
+                <div className="boards-people-list">
+                  {filteredTeamMembers.slice(0, 12).map((member) => (
+                    <span key={member.id} className="boards-people-chip" title={member.email}>
+                      {getNameInitials(member.full_name)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {isBoardsSettingsOpen && (
+              <div className="boards-settings-row">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setIsEditingBoardName(true);
+                    setIsBoardsSettingsOpen(false);
+                  }}
+                  disabled={!activeBoardId}
+                >
+                  Переименовать
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={deleteActiveBoard}
+                  disabled={!activeBoardId}
+                >
+                  Удалить доску
+                </button>
+              </div>
+            )}
             <div className="boards-grid">
-              <article className="board-column">
-                <h3>Неразобранное</h3>
-                <p>Карточек: 0</p>
-                <button type="button" className="board-add-card">Добавить карточку ＋</button>
-              </article>
-              <article className="board-column">
-                <h3>Сделать</h3>
-                <p>Карточек: 0</p>
-                <button type="button" className="board-add-card">Добавить карточку ＋</button>
-              </article>
-              <article className="board-column">
-                <h3>В работе</h3>
-                <p>Карточек: 0</p>
-                <button type="button" className="board-add-card">Добавить карточку ＋</button>
-              </article>
-              <article className="board-column">
-                <h3>Готово</h3>
-                <p>Карточек: 0</p>
-                <button type="button" className="board-add-card">Добавить карточку ＋</button>
-              </article>
+              {filteredBoardColumns.map((column) => (
+                <article key={column.id} className="board-column">
+                  <h3>{column.title}</h3>
+                  <p>Карточек: {Array.isArray(column.cards) ? column.cards.length : 0}</p>
+                  <div className="board-cards">
+                    {(Array.isArray(column.cards) ? column.cards : []).map((card) => (
+                      <button
+                        key={card.id}
+                        type="button"
+                        className="board-card"
+                        onClick={() => openEditCard(card)}
+                        title="Открыть карточку"
+                      >
+                        <p className="board-card-title">{card.title}</p>
+                        {card.description ? <p className="board-card-desc">{card.description}</p> : null}
+                      </button>
+                    ))}
+                    {!Array.isArray(column.cards) || !column.cards.length ? <p className="empty">Пусто</p> : null}
+                  </div>
+                  <button type="button" className="board-add-card" onClick={() => openCreateCard(column.id)}>
+                    Добавить карточку ＋
+                  </button>
+                </article>
+              ))}
               <article className="board-column board-column-create">
-                <button type="button" className="board-add-column">Добавить колонку ＋</button>
+                <button
+                  type="button"
+                  className="board-add-column"
+                  onClick={openAddColumn}
+                  disabled={!activeBoardId}
+                >
+                  Добавить колонку ＋
+                </button>
               </article>
             </div>
           </section>
@@ -2625,10 +3250,23 @@ function TasksPage({ token, onLogout }) {
         <div className="now-line" style={{ top: `${nowLineTop}px` }}>
           <span className="now-dot" />
         </div>
-        {timeSlots.map((slot) => {
+        {timeSlots.map((slot, slotIndex) => {
           const isHour = slot.endsWith(":00");
           return (
-            <div key={slot} className={`time-grid-row ${isHour ? "hour-row" : "half-row"}`}>
+            <div
+              key={slot}
+              className={`time-grid-row ${isHour ? "hour-row" : "half-row"} ${scheduleSelection && slotIndex >= scheduleSelection.startIndex && slotIndex <= scheduleSelection.endIndex ? "time-grid-row-selected" : ""}`}
+              data-index={slotIndex}
+              onMouseDown={(event) => {
+                if (currentSection !== "tasks") return;
+                if (event.button !== 0) return;
+                const idx = Number(event.currentTarget.dataset.index);
+                if (!Number.isFinite(idx)) return;
+                scheduleStartIndexRef.current = idx;
+                setScheduleSelection({ startIndex: idx, endIndex: idx });
+                setIsScheduleSelecting(true);
+              }}
+            >
               <div className="time-label">{isHour ? slot : ""}</div>
               <div className="time-cell" />
             </div>
@@ -2641,7 +3279,7 @@ function TasksPage({ token, onLogout }) {
         <div className="task-modal-overlay" onClick={() => setShowCreateModal(false)}>
           <section className="task-modal" onClick={(event) => event.stopPropagation()}>
             <header className="task-modal-head">
-              <p>Новая задача</p>
+              <p>{modalMode === "scheduled" ? "Запланировать задачу" : "Новая задача"}</p>
               <button type="button" className="task-modal-close" onClick={() => setShowCreateModal(false)}>
                 ✕
               </button>
@@ -2668,65 +3306,97 @@ function TasksPage({ token, onLogout }) {
                   onChange={(e) => setModalDescription(e.target.value)}
                 />
 
-                <div className="task-modal-files">
-                  <p className="task-modal-files-title">📎 Файлы</p>
-                  <label className="task-modal-file-add">
-                    ＋ Добавить файл
-                    <input type="file" multiple onChange={onModalFileChange} />
-                  </label>
-                  <p className="task-modal-files-hint">Не более 5 файлов, каждый до 10 МБ</p>
-                  {!!modalFiles.length && (
-                    <ul className="task-modal-file-list">
-                      {modalFiles.map((file, index) => (
-                        <li key={`${file.name}-${index}`}>{file.name}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                {modalMode === "scheduled" ? (
+                  <div className="task-modal-schedule">
+                    <label className="task-modal-label task-modal-label-with-icon">
+                      <span className="task-modal-label-icon" aria-hidden="true">🕒</span>
+                      Время
+                    </label>
+                    <div className="task-modal-schedule-grid">
+                      <input
+                        type="datetime-local"
+                        className="task-modal-datetime"
+                        value={modalStartAt}
+                        onChange={(e) => setModalStartAt(e.target.value)}
+                      />
+                      <input
+                        type="datetime-local"
+                        className="task-modal-datetime"
+                        value={modalEndAt}
+                        onChange={(e) => setModalEndAt(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="task-modal-files">
+                    <p className="task-modal-files-title">📎 Файлы</p>
+                    <label className="task-modal-file-add">
+                      ＋ Добавить файл
+                      <input type="file" multiple onChange={onModalFileChange} />
+                    </label>
+                    <p className="task-modal-files-hint">Не более 5 файлов, каждый до 10 МБ</p>
+                    {!!modalFiles.length && (
+                      <ul className="task-modal-file-list">
+                        {modalFiles.map((file, index) => (
+                          <li key={`${file.name}-${index}`}>{file.name}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
               </div>
 
               <aside className="task-modal-side">
-                <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Исполнитель" title="Исполнитель">
-                  <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
-                    <circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="2" />
-                    <path
-                      d="M5 19c.7-3 3.1-4.8 7-4.8s6.3 1.8 7 4.8"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </button>
-                <button type="button" className="task-modal-side-btn quick-action-btn quick-action-btn-active" aria-label="Дата" title="Дата">
-                  <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
-                    <rect x="4" y="6.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
-                    <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
-                    <path d="M8 4v4M16 4v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                  </svg>
-                </button>
-                <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Проект" title="Проект">
-                  <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
-                    <path d="M4 8h6l2 2h8v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-                  </svg>
-                </button>
-                <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Метки" title="Метки">
-                  <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
-                    <path d="M20 13l-7 7-9-9V4h7Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-                    <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" />
-                  </svg>
-                </button>
-                <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Цвет" title="Цвет">
-                  <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
-                    <path d="M12 4c3.5 4.1 5.2 6.8 5.2 9a5.2 5.2 0 1 1-10.4 0c0-2.2 1.7-4.9 5.2-9Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-                  </svg>
-                </button>
+                {modalMode !== "scheduled" && (
+                  <>
+                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Исполнитель" title="Исполнитель">
+                      <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                        <circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                        <path
+                          d="M5 19c.7-3 3.1-4.8 7-4.8s6.3 1.8 7 4.8"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </button>
+                    <button type="button" className="task-modal-side-btn quick-action-btn quick-action-btn-active" aria-label="Дата" title="Дата">
+                      <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                        <rect x="4" y="6.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+                        <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
+                        <path d="M8 4v4M16 4v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                      </svg>
+                    </button>
+                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Проект" title="Проект">
+                      <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                        <path d="M4 8h6l2 2h8v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Метки" title="Метки">
+                      <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                        <path d="M20 13l-7 7-9-9V4h7Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                        <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" />
+                      </svg>
+                    </button>
+                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Цвет" title="Цвет">
+                      <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                        <path d="M12 4c3.5 4.1 5.2 6.8 5.2 9a5.2 5.2 0 1 1-10.4 0c0-2.2 1.7-4.9 5.2-9Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                  </>
+                )}
 
                 <div className="task-modal-actions">
                   <button type="button" className="task-modal-btn task-modal-cancel" onClick={() => setShowCreateModal(false)}>
                     ✕
                   </button>
-                  <button type="button" className="task-modal-btn task-modal-submit" onClick={createTaskFromModal} disabled={!modalTitle.trim()}>
+                  <button
+                    type="button"
+                    className="task-modal-btn task-modal-submit"
+                    onClick={createTaskFromModal}
+                    disabled={!modalTitle.trim() || (modalMode === "scheduled" && !normalizeDueDate(modalStartAt))}
+                  >
                     ✓
                   </button>
                 </div>
@@ -2927,6 +3597,87 @@ function TasksPage({ token, onLogout }) {
               <div className="department-modal-actions">
                 <button type="submit" className="btn btn-accent btn-continue">Сохранить</button>
               </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {showAddColumnModal && (
+        <div className="task-modal-overlay" onClick={() => setShowAddColumnModal(false)}>
+          <section className="department-modal" onClick={(event) => event.stopPropagation()}>
+            <header className="department-modal-head">
+              <p>Добавить колонку</p>
+              <button type="button" className="task-modal-close" onClick={() => setShowAddColumnModal(false)}>
+                ✕
+              </button>
+            </header>
+            <form className="department-modal-body" onSubmit={addColumn}>
+              <label className="department-modal-field">
+                <input
+                  type="text"
+                  placeholder="Введите название колонки"
+                  value={columnForm.title}
+                  maxLength={120}
+                  onChange={(event) => setColumnForm({ title: event.target.value })}
+                />
+              </label>
+              {columnFormError && <p className="error auth-error">{columnFormError}</p>}
+              <div className="department-modal-actions">
+                <button type="submit" className="btn btn-accent btn-continue">Сохранить</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {showCardModal && (
+        <div className="task-modal-overlay" onClick={() => setShowCardModal(false)}>
+          <section className="task-modal" onClick={(event) => event.stopPropagation()}>
+            <header className="task-modal-head">
+              <p>{cardDraft.id ? "Карточка" : "Новая карточка"}</p>
+              <button type="button" className="task-modal-close" onClick={() => setShowCardModal(false)}>
+                ✕
+              </button>
+            </header>
+            <form className="task-modal-content" onSubmit={saveCard}>
+              <div className="task-modal-body">
+                <input
+                  type="text"
+                  className="task-modal-title"
+                  placeholder="Заголовок"
+                  value={cardDraft.title}
+                  onChange={(e) => setCardDraft((prev) => ({ ...prev, title: e.target.value }))}
+                  maxLength={255}
+                />
+                <label className="task-modal-label task-modal-label-with-icon">
+                  <span className="task-modal-label-icon" aria-hidden="true">☰</span>
+                  Описание
+                </label>
+                <textarea
+                  className="task-modal-textarea"
+                  placeholder="Введите текст"
+                  value={cardDraft.description}
+                  onChange={(e) => setCardDraft((prev) => ({ ...prev, description: e.target.value }))}
+                />
+                {cardFormError && <p className="error auth-error">{cardFormError}</p>}
+              </div>
+              <aside className="task-modal-side">
+                {cardDraft.id && (
+                  <button
+                    type="button"
+                    className="task-modal-side-btn btn btn-danger"
+                    onClick={() => {
+                      deleteCard(cardDraft.id);
+                      setShowCardModal(false);
+                    }}
+                  >
+                    Удалить
+                  </button>
+                )}
+                <button type="submit" className="task-modal-btn task-modal-submit" disabled={!String(cardDraft.title || "").trim()}>
+                  Сохранить
+                </button>
+              </aside>
             </form>
           </section>
         </div>

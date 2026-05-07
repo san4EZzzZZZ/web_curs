@@ -20,7 +20,13 @@ class TaskService:
         self.session = session
 
     async def create_task(self, payload: TaskCreate, user_id: int) -> Task:
-        task = Task(**payload.model_dump(), user_id=user_id)
+        data = payload.model_dump()
+        if data.get("due_date") is None and data.get("section") in (None, "", "tasks"):
+            data["section"] = "inbox"
+            data["is_favorite"] = True
+        if data.get("due_date") is not None and data.get("section") == "inbox":
+            data["section"] = "tasks"
+        task = Task(**data, user_id=user_id)
         self.session.add(task)
         await self.session.commit()
         await self.session.refresh(task)
@@ -44,7 +50,14 @@ class TaskService:
 
     async def update_task(self, task_id: int, payload: TaskUpdate, user_id: int) -> Task:
         task = await self.get_task(task_id=task_id, user_id=user_id)
-        for key, value in payload.model_dump(exclude_unset=True).items():
+        updates = payload.model_dump(exclude_unset=True)
+        if "due_date" in updates:
+            if updates["due_date"] is None:
+                updates.setdefault("section", "inbox")
+                updates.setdefault("is_favorite", True)
+            elif task.section == "inbox":
+                updates.setdefault("section", "tasks")
+        for key, value in updates.items():
             setattr(task, key, value)
         await self.session.commit()
         await self.session.refresh(task)
