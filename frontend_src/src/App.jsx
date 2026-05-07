@@ -7,6 +7,8 @@ import yandexLogo from "./assets/yandex.svg";
 import vkLogo from "./assets/vk.svg";
 
 const STORAGE_KEY = "tms_token";
+const TEAM_STORAGE_KEY = "tms_team_members";
+const TASK_ACCESS_STORAGE_KEY = "tms_task_access";
 
 const initialTaskForm = {
   title: "",
@@ -116,6 +118,69 @@ function isValidEmail(value) {
   if (!email) return false;
   if (/[А-Яа-яЁё]/.test(email)) return false;
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function decodeJwtPayload(token) {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) return null;
+    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    const json = window.atob(padded);
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+
+function deriveOwnerIdentity(token, profile) {
+  const profileEmail = String(profile?.email || "").trim().toLowerCase();
+  const profileName = String(profile?.full_name || "").trim();
+  if (isValidEmail(profileEmail)) {
+    return { fullName: profileName || profileEmail.split("@")[0], email: profileEmail };
+  }
+  const payload = decodeJwtPayload(token);
+  const email = String(payload?.email || "").trim().toLowerCase();
+  const fallbackEmail = "owner@ticklt.local";
+  const ownerEmail = isValidEmail(email) ? email : fallbackEmail;
+  const rawName = String(payload?.full_name || payload?.name || "").trim();
+  const fallbackName = ownerEmail.split("@")[0] || "Владелец";
+  const fullName = rawName || `${fallbackName.charAt(0).toUpperCase()}${fallbackName.slice(1)}`;
+  return { fullName, email: ownerEmail };
+}
+
+function createMemberId(email) {
+  return String(email || "").trim().toLowerCase();
+}
+
+function getNameInitials(value) {
+  const parts = String(value || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2);
+  if (!parts.length) return "??";
+  return parts.map((part) => part.charAt(0).toUpperCase()).join("");
+}
+
+function formatLastSeen(value) {
+  if (!value) return "недавно";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "недавно";
+  const now = Date.now();
+  const diffMs = Math.max(0, now - date.getTime());
+  const minutes = Math.floor(diffMs / (1000 * 60));
+  if (minutes < 1) return "только что";
+  if (minutes < 60) return `${minutes} мин назад`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} ч назад`;
+  return date.toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function formatApiError(detail) {
@@ -917,6 +982,12 @@ function TaskCard({ task, onToggle, onDelete, draggable = false, onDragStart }) 
 }
 
 function TasksPage({ token, onLogout }) {
+  const [currentUserProfile, setCurrentUserProfile] = useState(null);
+  const ownerFromToken = useMemo(
+    () => deriveOwnerIdentity(token, currentUserProfile),
+    [token, currentUserProfile],
+  );
+  const ownerMemberId = useMemo(() => createMemberId(ownerFromToken.email), [ownerFromToken.email]);
   const [tasks, setTasks] = useState([]);
   const [filterStatus, setFilterStatus] = useState("all");
   const [form, setForm] = useState(initialTaskForm);
@@ -946,6 +1017,30 @@ function TasksPage({ token, onLogout }) {
   const [isResizingTimeRail, setIsResizingTimeRail] = useState(false);
   const [nowLineTop, setNowLineTop] = useState(0);
   const timeRailRef = useRef(null);
+  const assigneeMenuRef = useRef(null);
+  const [teamSearch, setTeamSearch] = useState("");
+  const [showAddEmployeeModal, setShowAddEmployeeModal] = useState(false);
+  const [employeeForm, setEmployeeForm] = useState({ fullName: "", email: "" });
+  const [employeeFormError, setEmployeeFormError] = useState("");
+  const [assigneeMenuTaskId, setAssigneeMenuTaskId] = useState(null);
+  const [teamMembers, setTeamMembers] = useState(() => {
+    try {
+      const raw = localStorage.getItem(TEAM_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [taskAccessMap, setTaskAccessMap] = useState(() => {
+    try {
+      const raw = localStorage.getItem(TASK_ACCESS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
 
   const filteredTasks = useMemo(() => {
     if (filterStatus === "all") return tasks;
@@ -1039,6 +1134,16 @@ function TasksPage({ token, onLogout }) {
     return formatTodayLabel();
   }, [taskView, selectedDate]);
 
+  const filteredTeamMembers = useMemo(() => {
+    const query = teamSearch.trim().toLowerCase();
+    if (!query) return teamMembers;
+    return teamMembers.filter((member) => {
+      const fullName = String(member.full_name || "").toLowerCase();
+      const email = String(member.email || "").toLowerCase();
+      return fullName.includes(query) || email.includes(query);
+    });
+  }, [teamMembers, teamSearch]);
+
   const monthTitle = "Май 2026";
   const weekDays = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
   const calendarCells = useMemo(() => {
@@ -1081,6 +1186,78 @@ function TasksPage({ token, onLogout }) {
   }, [token]);
 
   useEffect(() => {
+    let active = true;
+    async function loadCurrentUser() {
+      try {
+        const profile = await authRequest("/auth/me", token, { method: "GET" });
+        if (active) setCurrentUserProfile(profile);
+      } catch {
+        if (active) setCurrentUserProfile(null);
+      }
+    }
+    loadCurrentUser();
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  useEffect(() => {
+    setTeamMembers((prev) => {
+      const others = prev.filter(
+        (member) => member.role !== "owner" && createMemberId(member.email) !== ownerMemberId,
+      );
+      const owner = {
+        id: ownerMemberId,
+        full_name: ownerFromToken.fullName,
+        email: ownerFromToken.email,
+        role: "owner",
+        is_online: true,
+        last_seen_at: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+      };
+      return [owner, ...others];
+    });
+  }, [ownerFromToken.email, ownerFromToken.fullName, ownerMemberId]);
+
+  useEffect(() => {
+    localStorage.setItem(TEAM_STORAGE_KEY, JSON.stringify(teamMembers));
+  }, [teamMembers]);
+
+  useEffect(() => {
+    localStorage.setItem(TASK_ACCESS_STORAGE_KEY, JSON.stringify(taskAccessMap));
+  }, [taskAccessMap]);
+
+  useEffect(() => {
+    if (!tasks.length) return;
+    setTaskAccessMap((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      tasks.forEach((task) => {
+        const key = String(task.id);
+        if (!Array.isArray(next[key]) || !next[key].length) {
+          next[key] = [ownerMemberId];
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [tasks, ownerMemberId]);
+
+  useEffect(() => {
+    function onPointerDown(event) {
+      if (!assigneeMenuRef.current) return;
+      if (!assigneeMenuRef.current.contains(event.target)) {
+        setAssigneeMenuTaskId(null);
+      }
+    }
+    if (assigneeMenuTaskId !== null) {
+      window.addEventListener("mousedown", onPointerDown);
+      return () => window.removeEventListener("mousedown", onPointerDown);
+    }
+    return undefined;
+  }, [assigneeMenuTaskId]);
+
+  useEffect(() => {
     if (!toast) return undefined;
     const timeoutId = window.setTimeout(() => setToast(null), 3200);
     return () => window.clearTimeout(timeoutId);
@@ -1102,6 +1279,102 @@ function TasksPage({ token, onLogout }) {
 
   function updateFormField(field, value) {
     setForm((prev) => ({ ...prev, [field]: value }));
+  }
+
+  function onModalFileChange(event) {
+    const selected = Array.from(event.target.files || []);
+    if (!selected.length) return;
+    const next = [...modalFiles, ...selected];
+    if (next.length > 5) {
+      setError("Можно прикрепить не более 5 файлов");
+      return;
+    }
+    const tooBig = next.find((file) => file.size > 10 * 1024 * 1024);
+    if (tooBig) {
+      setError(`Файл ${tooBig.name} превышает 10 МБ`);
+      return;
+    }
+    setModalFiles(next);
+    setError("");
+  }
+
+  function getTaskAssignees(taskId) {
+    const key = String(taskId);
+    const ids = Array.isArray(taskAccessMap[key]) && taskAccessMap[key].length
+      ? taskAccessMap[key]
+      : [ownerMemberId];
+    return ids
+      .map((id) => teamMembers.find((member) => member.id === id))
+      .filter(Boolean);
+  }
+
+  function toggleTaskAccess(taskId, memberId) {
+    const key = String(taskId);
+    setTaskAccessMap((prev) => {
+      const current = Array.isArray(prev[key]) && prev[key].length ? prev[key] : [ownerMemberId];
+      const has = current.includes(memberId);
+      if (has && current.length === 1) return prev;
+      const nextIds = has ? current.filter((id) => id !== memberId) : [...current, memberId];
+      return { ...prev, [key]: nextIds };
+    });
+  }
+
+  function setMemberOnline(memberId, isOnline) {
+    setTeamMembers((prev) => prev.map((member) => {
+      if (member.id !== memberId) return member;
+      return {
+        ...member,
+        is_online: isOnline,
+        last_seen_at: isOnline ? member.last_seen_at : new Date().toISOString(),
+      };
+    }));
+  }
+
+  function openAddEmployeeModal() {
+    setEmployeeForm({ fullName: "", email: "" });
+    setEmployeeFormError("");
+    setShowAddEmployeeModal(true);
+  }
+
+  function addEmployee(event) {
+    event.preventDefault();
+    const fullName = employeeForm.fullName.trim();
+    const email = employeeForm.email.trim().toLowerCase();
+
+    if (fullName.length < 2) {
+      setEmployeeFormError("Введите имя сотрудника (минимум 2 символа)");
+      return;
+    }
+    if (fullName.length > 50) {
+      setEmployeeFormError("Имя сотрудника не должно быть длиннее 50 символов");
+      return;
+    }
+    if (!isValidEmail(email)) {
+      setEmployeeFormError("Укажите корректный email");
+      return;
+    }
+    const memberId = createMemberId(email);
+    const exists = teamMembers.some((member) => member.id === memberId);
+    if (exists) {
+      setEmployeeFormError("Сотрудник с таким email уже добавлен");
+      return;
+    }
+
+    setTeamMembers((prev) => {
+      const owner = prev.find((member) => member.role === "owner");
+      const others = prev.filter((member) => member.role !== "owner");
+      const nextMember = {
+        id: memberId,
+        full_name: fullName,
+        email,
+        role: "member",
+        is_online: false,
+        last_seen_at: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+      };
+      return owner ? [owner, ...others, nextMember] : [...prev, nextMember];
+    });
+    setShowAddEmployeeModal(false);
   }
 
   async function createTask(event) {
@@ -1659,10 +1932,44 @@ function TasksPage({ token, onLogout }) {
                     <div className="inbox-text">
                       <p>{task.title}</p>
                       <small>{task.description || " "}</small>
+                      <div className="task-access-row">
+                        {getTaskAssignees(task.id).map((member) => (
+                          <span key={member.id} className="task-access-chip" title={`${member.full_name} (${member.email})`}>
+                            {getNameInitials(member.full_name)}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
                   <div className="inbox-item-actions">
-                    <button type="button" className="quick-action-btn" title="Исполнитель">👤</button>
+                    <div className="task-assignee-menu-wrap" ref={assigneeMenuTaskId === task.id ? assigneeMenuRef : null}>
+                      <button
+                        type="button"
+                        className="quick-action-btn"
+                        title="Доступ сотрудников"
+                        onClick={() => setAssigneeMenuTaskId((current) => (current === task.id ? null : task.id))}
+                      >
+                        👤
+                      </button>
+                      {assigneeMenuTaskId === task.id && (
+                        <div className="task-assignee-menu">
+                          <p>Доступ к задаче</p>
+                          {teamMembers.map((member) => {
+                            const selected = getTaskAssignees(task.id).some((item) => item.id === member.id);
+                            return (
+                              <label key={member.id} className="task-assignee-item">
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  onChange={() => toggleTaskAccess(task.id, member.id)}
+                                />
+                                <span>{member.full_name}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                     <button type="button" className="quick-action-btn" title="Дата">📅</button>
                     <button type="button" className="quick-action-btn" title="Метки">🏷</button>
                     <button type="button" className="quick-action-btn" title="Цвет">💧</button>
@@ -1758,7 +2065,7 @@ function TasksPage({ token, onLogout }) {
           <section className="team-page">
             <div className="team-head">
               <h2>Сотрудники</h2>
-              <button type="button" className="team-add-btn">
+              <button type="button" className="team-add-btn" onClick={openAddEmployeeModal}>
                 <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
                   <path d="M4.8 19c.5-2.4 2.6-4 5.2-4s4.7 1.6 5.2 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -1774,22 +2081,45 @@ function TasksPage({ token, onLogout }) {
                   <circle cx="11" cy="11" r="5.7" fill="none" stroke="currentColor" strokeWidth="2" />
                   <path d="M16 16l4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                 </svg>
-                <input type="text" placeholder="Поиск по имени или email адресу" />
+                <input
+                  type="text"
+                  placeholder="Поиск по имени или email адресу"
+                  value={teamSearch}
+                  onChange={(event) => setTeamSearch(event.target.value)}
+                />
               </label>
             </div>
 
-            <article className="team-item">
-              <div className="team-user">
-                <div className="team-avatar">🧑</div>
-                <div className="team-user-text">
-                  <p className="team-name">
-                    Александр <span>В сети</span>
-                  </p>
-                  <p className="team-email">pizzaoiskal@gmail.com</p>
+            {filteredTeamMembers.map((member) => (
+              <article key={member.id} className="team-item">
+                <div className="team-user">
+                  <div className="team-avatar">{getNameInitials(member.full_name)}</div>
+                  <div className="team-user-text">
+                    <p className="team-name">
+                      {member.full_name}
+                      {member.is_online ? (
+                        <span>В сети</span>
+                      ) : (
+                        <span className="team-name-offline">Был(а) в сети {formatLastSeen(member.last_seen_at)}</span>
+                      )}
+                    </p>
+                    <p className="team-email">{member.email}</p>
+                  </div>
                 </div>
-              </div>
-              <p className="team-role">Владелец</p>
-            </article>
+                <div className="team-item-right">
+                  <p className="team-role">{member.role === "owner" ? "Владелец" : "Сотрудник"}</p>
+                  {member.role !== "owner" && (
+                    <button
+                      type="button"
+                      className="team-presence-btn"
+                      onClick={() => setMemberOnline(member.id, !member.is_online)}
+                    >
+                      {member.is_online ? "Скрыть из сети" : "Поставить в сеть"}
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
           </section>
         )}
 
@@ -1983,6 +2313,45 @@ function TasksPage({ token, onLogout }) {
         </div>
       )}
 
+      {showAddEmployeeModal && (
+        <div className="task-modal-overlay" onClick={() => setShowAddEmployeeModal(false)}>
+          <section className="team-modal" onClick={(event) => event.stopPropagation()}>
+            <header className="team-modal-head">
+              <p>Добавить сотрудника</p>
+              <button type="button" className="task-modal-close" onClick={() => setShowAddEmployeeModal(false)}>
+                ✕
+              </button>
+            </header>
+            <form className="team-modal-body" onSubmit={addEmployee}>
+              <label>
+                Имя сотрудника:
+                <input
+                  type="text"
+                  placeholder="Введите имя"
+                  value={employeeForm.fullName}
+                  maxLength={50}
+                  onChange={(event) => setEmployeeForm((prev) => ({ ...prev, fullName: event.target.value }))}
+                />
+              </label>
+              <p className="team-modal-hint">Осталось символов: {50 - employeeForm.fullName.length}</p>
+              <label>
+                Email:
+                <input
+                  type="email"
+                  placeholder="Введите email"
+                  value={employeeForm.email}
+                  onChange={(event) => setEmployeeForm((prev) => ({ ...prev, email: removeCyrillic(event.target.value) }))}
+                />
+              </label>
+              {employeeFormError && <p className="error auth-error">{employeeFormError}</p>}
+              <div className="team-modal-actions">
+                <button type="submit" className="btn btn-accent btn-continue">Добавить</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
       {toast && (
         <div className="toast" role="status" aria-live="polite">
           <span>
@@ -2068,19 +2437,3 @@ export default function App() {
     </>
   );
 }
-  function onModalFileChange(event) {
-    const selected = Array.from(event.target.files || []);
-    if (!selected.length) return;
-    const next = [...modalFiles, ...selected];
-    if (next.length > 5) {
-      setError("Можно прикрепить не более 5 файлов");
-      return;
-    }
-    const tooBig = next.find((file) => file.size > 10 * 1024 * 1024);
-    if (tooBig) {
-      setError(`Файл ${tooBig.name} превышает 10 МБ`);
-      return;
-    }
-    setModalFiles(next);
-    setError("");
-  }

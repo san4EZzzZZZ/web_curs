@@ -1335,6 +1335,27 @@ textarea {
   font-size: 1rem;
 }
 
+.task-access-row {
+  margin-top: 8px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.task-access-chip {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid #c9bca7;
+  background: #fffaf2;
+  color: #6f6658;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
 .inbox-item-actions {
   display: flex;
   align-items: center;
@@ -1347,6 +1368,46 @@ textarea {
 .inbox-item:hover .inbox-item-actions {
   opacity: 1;
   pointer-events: auto;
+}
+
+.task-assignee-menu-wrap {
+  position: relative;
+}
+
+.task-assignee-menu {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  min-width: 230px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fffaf2;
+  box-shadow: 0 16px 28px rgba(29, 22, 14, 0.18);
+  padding: 10px;
+  z-index: 20;
+}
+
+.task-assignee-menu p {
+  margin: 0 0 8px;
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: #6f6658;
+}
+
+.task-assignee-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.task-assignee-item input {
+  width: 16px;
+  height: 16px;
 }
 
 .empty-main {
@@ -1747,6 +1808,74 @@ textarea {
   margin: 0;
   color: #c45125;
   font-weight: 800;
+}
+
+.team-name-offline {
+  color: #8a8070 !important;
+}
+
+.team-item-right {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+
+.team-presence-btn {
+  border: 1px solid #d3c7b3;
+  background: #f1e9dc;
+  color: #6e6659;
+  border-radius: 8px;
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.team-presence-btn:hover {
+  background: #e8dfcf;
+}
+
+.team-modal {
+  width: min(540px, calc(100vw - 32px));
+  background: #f6efe3;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 24px 44px rgba(25, 18, 12, 0.18);
+}
+
+.team-modal-head {
+  min-height: 56px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+
+.team-modal-head p {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.team-modal-body {
+  padding: 16px 18px 18px;
+  display: grid;
+  gap: 10px;
+}
+
+.team-modal-hint {
+  margin: -4px 0 4px;
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.team-modal-actions {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-end;
 }
 
 .global-search-overlay {
