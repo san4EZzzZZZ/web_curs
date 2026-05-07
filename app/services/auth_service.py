@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from secrets import token_urlsafe
 import smtplib
+from urllib.parse import urlparse
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -52,7 +53,7 @@ class AuthService:
         existing = await self.session.execute(select(User).where(User.email == email))
         return EmailCheckResponse(exists=existing.scalar_one_or_none() is not None)
 
-    async def forgot_password(self, email: str) -> ForgotPasswordResponse:
+    async def forgot_password(self, email: str, frontend_base_url: str | None = None) -> ForgotPasswordResponse:
         result = await self.session.execute(select(User).where(User.email == email))
         user = result.scalar_one_or_none()
 
@@ -88,7 +89,8 @@ class AuthService:
         self.session.add(reset_token)
         await self.session.commit()
 
-        reset_link = f"{settings.app_base_url.rstrip('/')}/reset-password?token={raw_token}"
+        base_url = self._resolve_frontend_base_url(frontend_base_url)
+        reset_link = f"{base_url}/reset-password?token={raw_token}"
         self._send_reset_email(user.email, user.full_name, reset_link, settings.reset_token_expire_hours)
         return generic
 
@@ -181,3 +183,21 @@ class AuthService:
                 smtp.starttls()
                 smtp.login(settings.smtp_user, settings.smtp_password)
                 smtp.send_message(msg)
+
+    @staticmethod
+    def _resolve_frontend_base_url(frontend_base_url: str | None) -> str:
+        def normalize(raw: str | None) -> str | None:
+            value = (raw or "").strip()
+            if not value:
+                return None
+            parsed = urlparse(value)
+            if parsed.scheme and parsed.netloc:
+                base = f"{parsed.scheme}://{parsed.netloc}"
+                first_segment = ""
+                path_parts = [part for part in parsed.path.split("/") if part]
+                if path_parts and path_parts[0] == "frontend":
+                    first_segment = "/frontend"
+                return f"{base}{first_segment}".rstrip("/")
+            return None
+
+        return normalize(frontend_base_url) or settings.app_base_url.rstrip("/")

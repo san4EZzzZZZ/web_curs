@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -51,10 +51,16 @@ async def check_email(
 @router.post("/forgot-password", response_model=ForgotPasswordResponse)
 async def forgot_password(
     payload: ForgotPasswordRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
 ) -> ForgotPasswordResponse:
     service = AuthService(session)
-    return await service.forgot_password(str(payload.email))
+    frontend_base_url = (
+        request.headers.get("referer")
+        or request.headers.get("origin")
+        or None
+    )
+    return await service.forgot_password(str(payload.email), frontend_base_url=frontend_base_url)
 
 
 @router.post("/reset-password", response_model=ResetPasswordResponse)
