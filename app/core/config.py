@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +28,18 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from_email: str = ""
     smtp_from_name: str = "Ticklt Support"
+
+    @field_validator("debug", mode="before")
+    @classmethod
+    def _parse_debug(cls, value):
+        if isinstance(value, bool) or value is None:
+            return value
+        raw = str(value).strip().lower()
+        if raw in {"1", "true", "yes", "on", "debug"}:
+            return True
+        if raw in {"0", "false", "no", "off", "release", "prod", "production"}:
+            return False
+        return False
 
 
 @lru_cache

@@ -7,7 +7,6 @@ import yandexLogo from "./assets/yandex.svg";
 import vkLogo from "./assets/vk.svg";
 
 const STORAGE_KEY = "tms_token";
-const TEAM_STORAGE_KEY = "tms_team_members";
 const TASK_ACCESS_STORAGE_KEY = "tms_task_access";
 
 function withBasePath(path) {
@@ -1032,19 +1031,17 @@ function TasksPage({ token, onLogout }) {
   const timeRailRef = useRef(null);
   const assigneeMenuRef = useRef(null);
   const [teamSearch, setTeamSearch] = useState("");
+  const [departments, setDepartments] = useState([]);
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState("all"); // "all" | department id (string)
+  const [defaultDepartmentId, setDefaultDepartmentId] = useState(null);
+  const [showAddDepartmentModal, setShowAddDepartmentModal] = useState(false);
+  const [departmentForm, setDepartmentForm] = useState({ name: "" });
+  const [departmentFormError, setDepartmentFormError] = useState("");
   const [showAddEmployeeModal, setShowAddEmployeeModal] = useState(false);
   const [employeeForm, setEmployeeForm] = useState({ fullName: "", email: "" });
   const [employeeFormError, setEmployeeFormError] = useState("");
   const [assigneeMenuTaskId, setAssigneeMenuTaskId] = useState(null);
-  const [teamMembers, setTeamMembers] = useState(() => {
-    try {
-      const raw = localStorage.getItem(TEAM_STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
+  const [teamMembers, setTeamMembers] = useState([]);
   const [taskAccessMap, setTaskAccessMap] = useState(() => {
     try {
       const raw = localStorage.getItem(TASK_ACCESS_STORAGE_KEY);
@@ -1149,13 +1146,22 @@ function TasksPage({ token, onLogout }) {
 
   const filteredTeamMembers = useMemo(() => {
     const query = teamSearch.trim().toLowerCase();
-    if (!query) return teamMembers;
-    return teamMembers.filter((member) => {
+    const base = teamMembers.filter((member) => member.role === "owner" || member.role === "employee");
+
+    const departmentFiltered = (() => {
+      if (selectedDepartmentId === "all") return base;
+      const deptId = Number(selectedDepartmentId);
+      if (!Number.isFinite(deptId)) return base;
+      return base.filter((member) => member.role === "owner" || member.department_id === deptId);
+    })();
+
+    if (!query) return departmentFiltered;
+    return departmentFiltered.filter((member) => {
       const fullName = String(member.full_name || "").toLowerCase();
       const email = String(member.email || "").toLowerCase();
       return fullName.includes(query) || email.includes(query);
     });
-  }, [teamMembers, teamSearch]);
+  }, [teamMembers, teamSearch, selectedDepartmentId]);
 
   const monthTitle = "Май 2026";
   const weekDays = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
@@ -1215,26 +1221,91 @@ function TasksPage({ token, onLogout }) {
   }, [token]);
 
   useEffect(() => {
+    const owner = {
+      id: ownerMemberId,
+      full_name: ownerFromToken.fullName,
+      email: ownerFromToken.email,
+      role: "owner",
+      is_online: true,
+      last_seen_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+    };
+
     setTeamMembers((prev) => {
-      const others = prev.filter(
-        (member) => member.role !== "owner" && createMemberId(member.email) !== ownerMemberId,
-      );
-      const owner = {
-        id: ownerMemberId,
-        full_name: ownerFromToken.fullName,
-        email: ownerFromToken.email,
-        role: "owner",
-        is_online: true,
-        last_seen_at: new Date().toISOString(),
-        created_at: new Date().toISOString(),
-      };
-      return [owner, ...others];
+      const prevByEmail = new Map(prev.map((item) => [createMemberId(item.email), item]));
+      const next = [owner];
+      prev.forEach((item) => {
+        if (item.role !== "employee") return;
+        if (createMemberId(item.email) === ownerMemberId) return;
+        next.push(item);
+      });
+      // Keep any non-employee synthetic members (if any) after employees list.
+      prev.forEach((item) => {
+        if (item.role === "owner" || item.role === "employee") return;
+        next.push(item);
+      });
+      // Preserve any extra fields from previous owner (not expected), otherwise overwrite with owner.
+      const previousOwner = prevByEmail.get(ownerMemberId);
+      if (previousOwner) next[0] = { ...previousOwner, ...owner };
+      return next;
     });
   }, [ownerFromToken.email, ownerFromToken.fullName, ownerMemberId]);
 
   useEffect(() => {
-    localStorage.setItem(TEAM_STORAGE_KEY, JSON.stringify(teamMembers));
-  }, [teamMembers]);
+    let active = true;
+
+    async function loadDepartments() {
+      try {
+        const data = await authRequest("/departments", token, { method: "GET" });
+        if (!active) return;
+        const list = Array.isArray(data) ? data : [];
+        setDepartments(list);
+        const defaultDept = list.find((item) => item && item.is_default);
+        setDefaultDepartmentId(defaultDept ? defaultDept.id : null);
+      } catch (err) {
+        if (active) setError(err.message);
+      }
+    }
+
+    async function loadEmployees() {
+      try {
+        const data = await authRequest("/employees", token, { method: "GET" });
+        if (!active) return;
+        const list = Array.isArray(data) ? data : [];
+        setTeamMembers((prev) => {
+          const owner = prev.find((item) => item.role === "owner") || null;
+          const prevByEmail = new Map(prev.map((item) => [createMemberId(item.email), item]));
+          const employees = list.map((item) => {
+            const email = String(item.email || "").trim().toLowerCase();
+            const id = createMemberId(email);
+            const previous = prevByEmail.get(id);
+            return {
+              ...(previous || {}),
+              id,
+              full_name: item.full_name,
+              email,
+              role: "employee",
+              is_online: Boolean(previous?.is_online),
+              last_seen_at: previous?.last_seen_at || item.last_seen_at || null,
+              department_id: item.department_id,
+              department_name: item.department_name,
+              created_at: previous?.created_at || item.created_at || new Date().toISOString(),
+            };
+          });
+          return owner ? [owner, ...employees] : employees;
+        });
+      } catch (err) {
+        if (active) setError(err.message);
+      }
+    }
+
+    loadDepartments();
+    loadEmployees();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   useEffect(() => {
     localStorage.setItem(TASK_ACCESS_STORAGE_KEY, JSON.stringify(taskAccessMap));
@@ -1349,7 +1420,13 @@ function TasksPage({ token, onLogout }) {
     setShowAddEmployeeModal(true);
   }
 
-  function addEmployee(event) {
+  function openAddDepartmentModal() {
+    setDepartmentForm({ name: "" });
+    setDepartmentFormError("");
+    setShowAddDepartmentModal(true);
+  }
+
+  async function addEmployee(event) {
     event.preventDefault();
     const fullName = employeeForm.fullName.trim();
     const email = employeeForm.email.trim().toLowerCase();
@@ -1373,21 +1450,56 @@ function TasksPage({ token, onLogout }) {
       return;
     }
 
-    setTeamMembers((prev) => {
-      const owner = prev.find((member) => member.role === "owner");
-      const others = prev.filter((member) => member.role !== "owner");
-      const nextMember = {
-        id: memberId,
-        full_name: fullName,
-        email,
-        role: "member",
-        is_online: false,
-        last_seen_at: new Date().toISOString(),
-        created_at: new Date().toISOString(),
-      };
-      return owner ? [owner, ...others, nextMember] : [...prev, nextMember];
-    });
-    setShowAddEmployeeModal(false);
+    try {
+      const created = await authRequest("/employees", token, {
+        method: "POST",
+        body: JSON.stringify({ full_name: fullName, email }),
+      });
+      setTeamMembers((prev) => {
+        const owner = prev.find((member) => member.role === "owner");
+        const others = prev.filter((member) => member.role !== "owner");
+        const nextMember = {
+          id: memberId,
+          full_name: created.full_name || fullName,
+          email: created.email || email,
+          role: "employee",
+          is_online: false,
+          last_seen_at: null,
+          department_id: created.department_id ?? null,
+          department_name: created.department_name ?? "",
+          created_at: new Date().toISOString(),
+        };
+        return owner ? [owner, ...others, nextMember] : [...prev, nextMember];
+      });
+      setShowAddEmployeeModal(false);
+    } catch (err) {
+      setEmployeeFormError(err.message);
+    }
+  }
+
+  async function addDepartment(event) {
+    event.preventDefault();
+    const name = departmentForm.name.trim();
+    if (!name) {
+      setDepartmentFormError("Введите название отдела");
+      return;
+    }
+    if (name.length > 120) {
+      setDepartmentFormError("Название отдела не должно быть длиннее 120 символов");
+      return;
+    }
+
+    try {
+      const created = await authRequest("/departments", token, {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      setDepartments((prev) => [...prev, created]);
+      setSelectedDepartmentId(String(created.id));
+      setShowAddDepartmentModal(false);
+    } catch (err) {
+      setDepartmentFormError(err.message);
+    }
   }
 
   async function createTask(event) {
@@ -1696,6 +1808,42 @@ function TasksPage({ token, onLogout }) {
               </span>
               <span>10 лет</span>
             </button>
+          </div>
+        ) : currentSection === "team" ? (
+          <div className="departments-nav">
+            <div className="departments-nav-head">
+              <h3>Отделы</h3>
+              <button
+                type="button"
+                className="departments-add-btn"
+                aria-label="Добавить отдел"
+                onClick={openAddDepartmentModal}
+              >
+                <svg className="tool-icon-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="departments-nav-list">
+              <button
+                type="button"
+                className={`departments-nav-item ${selectedDepartmentId === "all" ? "departments-nav-item-active" : ""}`}
+                onClick={() => setSelectedDepartmentId("all")}
+              >
+                Все сотрудники
+              </button>
+              {departments.map((dept) => (
+                <button
+                  key={dept.id}
+                  type="button"
+                  className={`departments-nav-item ${String(dept.id) === String(selectedDepartmentId) ? "departments-nav-item-active" : ""}`}
+                  onClick={() => setSelectedDepartmentId(String(dept.id))}
+                >
+                  {dept.name}
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
         <>
@@ -2359,6 +2507,34 @@ function TasksPage({ token, onLogout }) {
               {employeeFormError && <p className="error auth-error">{employeeFormError}</p>}
               <div className="team-modal-actions">
                 <button type="submit" className="btn btn-accent btn-continue">Добавить</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {showAddDepartmentModal && (
+        <div className="task-modal-overlay" onClick={() => setShowAddDepartmentModal(false)}>
+          <section className="department-modal" onClick={(event) => event.stopPropagation()}>
+            <header className="department-modal-head">
+              <p>Добавить отдел</p>
+              <button type="button" className="task-modal-close" onClick={() => setShowAddDepartmentModal(false)}>
+                ✕
+              </button>
+            </header>
+            <form className="department-modal-body" onSubmit={addDepartment}>
+              <label className="department-modal-field">
+                <input
+                  type="text"
+                  placeholder="Введите название отдела"
+                  value={departmentForm.name}
+                  maxLength={120}
+                  onChange={(event) => setDepartmentForm({ name: event.target.value })}
+                />
+              </label>
+              {departmentFormError && <p className="error auth-error">{departmentFormError}</p>}
+              <div className="department-modal-actions">
+                <button type="submit" className="btn btn-accent btn-continue">Сохранить</button>
               </div>
             </form>
           </section>

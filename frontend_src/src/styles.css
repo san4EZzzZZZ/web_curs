@@ -919,6 +919,87 @@ textarea {
   pointer-events: auto;
 }
 
+.departments-nav {
+  display: grid;
+  gap: 10px;
+}
+
+.departments-nav-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 14px;
+  transition: background-color 140ms ease;
+}
+
+.departments-nav-head h3 {
+  margin: 0;
+  font-size: 1.45rem;
+  font-family: "Space Grotesk", sans-serif;
+}
+
+.departments-add-btn {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #857b6d;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(1px);
+  transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease;
+  display: grid;
+  place-items: center;
+}
+
+.departments-nav-head:hover {
+  background: #ebe2d3;
+}
+
+.departments-nav-head:hover .departments-add-btn,
+.departments-add-btn:focus-visible {
+  opacity: 1;
+}
+
+.departments-add-btn:hover {
+  background: #ece3d4;
+  color: #60584d;
+}
+
+.departments-nav-list {
+  display: grid;
+  gap: 8px;
+}
+
+.departments-nav-item {
+  width: 100%;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  padding: 12px 14px;
+  font-size: 1.02rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.departments-nav-item:not(.departments-nav-item-active):hover {
+  background: #ebe2d3;
+}
+
+.departments-nav-item-active {
+  background: linear-gradient(180deg, #6a331c 0%, #5b2b17 100%);
+  color: #fff6ef;
+}
+
+.departments-nav-item-active:hover {
+  background: linear-gradient(180deg, #6a331c 0%, #5b2b17 100%);
+  color: #fff6ef;
+}
+
 .side-nav-head {
   display: grid;
   grid-template-columns: 32px 1fr 32px;
@@ -1874,6 +1955,56 @@ textarea {
 
 .team-modal-actions {
   margin-top: 8px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.department-modal {
+  width: min(560px, calc(100vw - 32px));
+  background: #f6efe3;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 24px 44px rgba(25, 18, 12, 0.18);
+  overflow: hidden;
+}
+
+.department-modal-head {
+  min-height: 56px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+
+.department-modal-head p {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.department-modal-body {
+  padding: 16px 18px 18px;
+  display: grid;
+  gap: 12px;
+}
+
+.department-modal-field input {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fffaf2;
+  padding: 0 12px;
+  font-weight: 700;
+}
+
+.department-modal-field input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(16, 87, 255, 0.18);
+}
+
+.department-modal-actions {
   display: flex;
   justify-content: flex-end;
 }

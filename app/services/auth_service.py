@@ -12,6 +12,7 @@ from app.core.config import get_settings
 from app.core.security import create_access_token, hash_password, hash_reset_token, verify_password
 from app.models.password_reset_token import PasswordResetToken
 from app.models.user import User
+from app.models.department import Department
 from app.schemas.auth import (
     EmailCheckResponse,
     ForgotPasswordResponse,
@@ -46,6 +47,10 @@ class AuthService:
         self.session.add(user)
         await self.session.commit()
         await self.session.refresh(user)
+
+        # Default department for this user ("Без отдела").
+        self.session.add(Department(user_id=user.id, name="Без отдела", is_default=True))
+        await self.session.commit()
 
         return TokenResponse(access_token=create_access_token(user.id), user=UserRead.model_validate(user))
 
