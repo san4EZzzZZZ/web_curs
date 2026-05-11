@@ -1895,6 +1895,18 @@ textarea {
   cursor: pointer;
 }
 
+.inbox-workflow-trigger-done {
+  border-color: #2d8a54;
+  background: #e3f0e8;
+}
+
+.inbox-workflow-trigger-check {
+  font-size: 15px;
+  font-weight: 900;
+  color: #1f6b3f;
+  line-height: 1;
+}
+
 .inbox-workflow-trigger-inner {
   width: 14px;
   height: 14px;
@@ -1951,6 +1963,32 @@ textarea {
   background: #fffaf2;
   box-shadow: 0 16px 28px rgba(29, 22, 14, 0.18);
   padding: 6px;
+}
+
+.task-workflow-popover-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: #dccfb8;
+}
+
+.task-workflow-item-complete {
+  margin-top: 0;
+}
+
+.task-workflow-icon-done {
+  border: none;
+  background: #1f6b3f;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.task-workflow-icon-done::after {
+  content: "✓";
+  color: #fffaf2;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1;
 }
 
 .task-workflow-item {

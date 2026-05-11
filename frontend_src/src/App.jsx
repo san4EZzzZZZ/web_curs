@@ -2697,9 +2697,9 @@ function TasksPage({ token, onLogout }) {
   }
 
   async function toggleInboxTaskComplete(task) {
-    const done = task.status === "done";
+    const isDone = task.status === "done";
     try {
-      if (done) {
+      if (isDone) {
         const wf = task.workflow_status || "not_started";
         const nextStatus = wf === "in_progress" ? "in_progress" : "todo";
         await patchTaskFields(task.id, { status: nextStatus });
@@ -2708,6 +2708,8 @@ function TasksPage({ token, onLogout }) {
       }
     } catch (err) {
       setError(err.message);
+    } finally {
+      setTaskWorkflowMenuTaskId(null);
     }
   }
 
@@ -4215,8 +4217,8 @@ function TasksPage({ token, onLogout }) {
                       <div className="inbox-status-block">
                         <button
                           type="button"
-                          className={`inbox-workflow-trigger inbox-wf-${wf}`}
-                          title="Статус"
+                          className={`inbox-workflow-trigger ${done ? "inbox-workflow-trigger-done" : `inbox-wf-${wf}`}`}
+                          title={done ? "Статус и завершение" : "Статус"}
                           aria-haspopup="menu"
                           aria-expanded={taskWorkflowMenuTaskId === task.id}
                           onClick={(ev) => {
@@ -4225,16 +4227,12 @@ function TasksPage({ token, onLogout }) {
                             setTaskWorkflowMenuTaskId((cur) => (cur === task.id ? null : task.id));
                           }}
                         >
-                          <span className="inbox-workflow-trigger-inner" aria-hidden="true" />
+                          {done ? (
+                            <span className="inbox-workflow-trigger-check" aria-hidden="true">✓</span>
+                          ) : (
+                            <span className="inbox-workflow-trigger-inner" aria-hidden="true" />
+                          )}
                         </button>
-                        <label className="inbox-checkbox">
-                          <input
-                            type="checkbox"
-                            checked={done}
-                            onChange={() => toggleInboxTaskComplete(task)}
-                          />
-                          <span />
-                        </label>
                         {taskWorkflowMenuTaskId === task.id ? (
                           <div className="task-workflow-popover" role="menu">
                             {TASK_WORKFLOW_OPTIONS.map((opt) => (
@@ -4242,13 +4240,23 @@ function TasksPage({ token, onLogout }) {
                                 key={opt.id}
                                 type="button"
                                 role="menuitem"
-                                className={`task-workflow-item ${wf === opt.id ? "task-workflow-item-active" : ""}`}
+                                className={`task-workflow-item ${!done && wf === opt.id ? "task-workflow-item-active" : ""}`}
                                 onClick={() => applyTaskWorkflow(task, opt.id)}
                               >
                                 <span className={`task-workflow-icon task-workflow-icon-${opt.id}`} aria-hidden="true" />
                                 <span>{opt.label}</span>
                               </button>
                             ))}
+                            <div className="task-workflow-popover-divider" role="separator" />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={`task-workflow-item task-workflow-item-complete ${done ? "task-workflow-item-active" : ""}`}
+                              onClick={() => toggleInboxTaskComplete(task)}
+                            >
+                              <span className="task-workflow-icon task-workflow-icon-done" aria-hidden="true" />
+                              <span>{done ? "Снять завершение" : "Завершено"}</span>
+                            </button>
                           </div>
                         ) : null}
                       </div>
