@@ -51,6 +51,9 @@ dist/
 app/frontend/assets/
 app/frontend/index.html
 
+# Uploaded task attachments
+app/storage/task_files/
+
 # IDE and OS
 .vscode/
 .idea/
