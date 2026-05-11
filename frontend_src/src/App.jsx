@@ -88,6 +88,30 @@ function parseTimeToMinutes(value) {
   return hours * 60 + minutes;
 }
 
+function formatDayMonthRu(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return "";
+  const parts = d
+    .toLocaleDateString("ru-RU", { day: "numeric", month: "long" })
+    .split(" ")
+    .filter(Boolean);
+  return parts.join(" ");
+}
+
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+function normalizeTimeString(value, fallback) {
+  const match = String(value || "").match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return fallback;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return fallback;
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return fallback;
+  return `${pad2(hours)}:${pad2(minutes)}`;
+}
+
 function formatDueDate(value) {
   if (!value) return "Без дедлайна";
   const date = new Date(value);
@@ -1072,11 +1096,14 @@ function TasksPage({ token, onLogout }) {
   const [quickColor, setQuickColor] = useState("");
   const [isQuickColorOpen, setIsQuickColorOpen] = useState(false);
   const [quickDueDate, setQuickDueDate] = useState(null); // Date | null
+  const [quickDateSelection, setQuickDateSelection] = useState(null); // { type, date, rangeStart, rangeEnd, startTime, endTime } | null
+  const [quickDateAutoDisabled, setQuickDateAutoDisabled] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [modalTitle, setModalTitle] = useState("");
   const [modalDescription, setModalDescription] = useState("");
   const [modalFiles, setModalFiles] = useState([]);
   const [modalDueDate, setModalDueDate] = useState(null); // Date | null
+  const [modalDateSelection, setModalDateSelection] = useState(null); // { type, date, rangeStart, rangeEnd, startTime, endTime } | null
   const [modalColor, setModalColor] = useState("");
   const [isModalColorOpen, setIsModalColorOpen] = useState(false);
   const [modalTagsDraft, setModalTagsDraft] = useState("");
@@ -1565,6 +1592,23 @@ function TasksPage({ token, onLogout }) {
     return () => window.clearTimeout(timeoutId);
   }, [toast]);
 
+  useEffect(() => {
+    if (currentSection !== "tasks") return;
+    if (taskView === "inbox") return;
+    if (quickDateAutoDisabled) return;
+    if (quickDueDate !== null) return;
+    const base = startOfDay(new Date());
+    setQuickDueDate(base);
+    setQuickDateSelection({
+      type: "date",
+      date: base,
+      rangeStart: base,
+      rangeEnd: base,
+      startTime: "09:00",
+      endTime: "10:00",
+    });
+  }, [currentSection, taskView, quickDateAutoDisabled, quickDueDate]);
+
   function notify(message) {
     setToast({ message });
   }
@@ -1593,10 +1637,22 @@ function TasksPage({ token, onLogout }) {
     const chosen = new Date(base);
     chosen.setMinutes(chosen.getMinutes() + minutes);
 
+    const selection = {
+      type: datePickerTab === "period" ? "period" : (datePickerIntervalEnabled ? "interval" : "date"),
+      date: startOfDay(datePickerDate),
+      rangeStart: startOfDay(datePickerRangeStart),
+      rangeEnd: startOfDay(datePickerRangeEnd),
+      startTime: normalizeTimeString(datePickerStartTime, "09:00"),
+      endTime: normalizeTimeString(datePickerEndTime, "10:00"),
+    };
+
     if (datePickerTarget === "modal") {
       setModalDueDate(chosen);
+      setModalDateSelection(selection);
     } else {
       setQuickDueDate(chosen);
+      setQuickDateSelection(selection);
+      setQuickDateAutoDisabled(false);
     }
     setShowDatePicker(false);
   }
@@ -1604,8 +1660,11 @@ function TasksPage({ token, onLogout }) {
   function resetDatePickerSelection() {
     if (datePickerTarget === "modal") {
       setModalDueDate(null);
+      setModalDateSelection(null);
     } else {
       setQuickDueDate(null);
+      setQuickDateSelection(null);
+      setQuickDateAutoDisabled(true);
     }
     setShowDatePicker(false);
   }
@@ -2181,6 +2240,30 @@ function TasksPage({ token, onLogout }) {
     });
   }, [activeBoard, boardsSearch, boardsFilter]);
 
+  const modalHeaderTitle = useMemo(() => {
+    const sel = modalDateSelection;
+    if (!sel && !modalDueDate) return "Новая задача";
+
+    const type = sel?.type || "date";
+    if (type === "interval") {
+      const day = formatDayMonthRu(sel?.date || modalDueDate);
+      return `Добавить задачу на ${day}, ${sel?.startTime || "09:00"}-${sel?.endTime || "10:00"}`;
+    }
+    if (type === "period") {
+      const start = sel?.rangeStart || sel?.date || modalDueDate;
+      const end = sel?.rangeEnd || sel?.date || modalDueDate;
+      const startDay = start.getDate();
+      const endDay = end.getDate();
+      const sameMonth = start.getFullYear() === end.getFullYear() && start.getMonth() === end.getMonth();
+      if (sameMonth) {
+        const month = start.toLocaleDateString("ru-RU", { month: "long" });
+        return `Добавить задачу на ${startDay}-${endDay} ${month}`;
+      }
+      return `Добавить задачу на ${formatDayMonthRu(start)} - ${formatDayMonthRu(end)}`;
+    }
+    return `Добавить задачу на ${formatDayMonthRu(sel?.date || modalDueDate)}`;
+  }, [modalDateSelection, modalDueDate]);
+
   useEffect(() => {
     if (currentSection !== "boards") return;
     setBoardNameDraft(activeBoard?.name || "");
@@ -2364,6 +2447,8 @@ function TasksPage({ token, onLogout }) {
             setModalTagsDraft("");
             setModalAssigneeEmployeeId("");
             setIsModalColorOpen(false);
+            setModalDueDate(null);
+            setModalDateSelection(null);
             setModalTitle("");
             setModalDescription("");
             setModalFiles([]);
@@ -2918,6 +3003,31 @@ function TasksPage({ token, onLogout }) {
                 onClick={() => openDatePicker("quick")}
               >
                 {quickDueDate ? <span className="date-indicator" aria-hidden="true">{new Date(quickDueDate).getDate()}</span> : null}
+                {quickDueDate ? (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    className="date-clear"
+                    aria-label="Сбросить дату"
+                    title="Сбросить дату"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setQuickDueDate(null);
+                      setQuickDateSelection(null);
+                      setQuickDateAutoDisabled(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setQuickDueDate(null);
+                        setQuickDateSelection(null);
+                        setQuickDateAutoDisabled(true);
+                      }
+                    }}
+                  >
+                    ×
+                  </span>
+                ) : null}
                 <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <rect x="4" y="6.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
                   <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
@@ -3493,7 +3603,7 @@ function TasksPage({ token, onLogout }) {
         <div className="task-modal-overlay" onClick={() => setShowCreateModal(false)}>
           <section className="task-modal" onClick={(event) => event.stopPropagation()}>
             <header className="task-modal-head">
-              <p>Новая задача</p>
+              <p>{modalHeaderTitle}</p>
               <button type="button" className="task-modal-close" onClick={() => setShowCreateModal(false)}>
                 ✕
               </button>
@@ -3600,6 +3710,29 @@ function TasksPage({ token, onLogout }) {
                       }}
                     >
                       {modalDueDate ? <span className="date-indicator" aria-hidden="true">{new Date(modalDueDate).getDate()}</span> : null}
+                      {modalDueDate ? (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          className="date-clear"
+                          aria-label="Сбросить дату"
+                          title="Сбросить дату"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setModalDueDate(null);
+                            setModalDateSelection(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setModalDueDate(null);
+                              setModalDateSelection(null);
+                            }
+                          }}
+                        >
+                          ×
+                        </span>
+                      ) : null}
                       <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                         <rect x="4" y="6.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
                         <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
@@ -3709,7 +3842,7 @@ function TasksPage({ token, onLogout }) {
       )}
 
       {showDatePicker && (
-        <div className="task-modal-overlay" onClick={() => setShowDatePicker(false)}>
+        <div className="date-picker-overlay" onClick={() => setShowDatePicker(false)}>
           <section className="date-picker" onClick={(event) => event.stopPropagation()}>
             <div className="date-picker-tabs">
               <button
