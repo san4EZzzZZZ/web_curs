@@ -46,6 +46,11 @@ class Task(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     owner: Mapped["User"] = relationship(back_populates="tasks")
     assignee: Mapped["Employee | None"] = relationship(lazy="selectin")
+    assignee_links: Mapped[list["TaskAssignee"]] = relationship(
+        back_populates="task",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
     attachments: Mapped[list["TaskFile"]] = relationship(
         back_populates="task",
         cascade="all, delete-orphan",
@@ -69,3 +74,13 @@ class Task(Base):
             if name:
                 names.append(name)
         return names
+
+    @property
+    def assignee_employee_ids(self) -> list[int]:
+        links = self.assignee_links or []
+        ids: list[int] = []
+        for link in links:
+            employee_id = getattr(link, "employee_id", None)
+            if employee_id is not None:
+                ids.append(employee_id)
+        return ids

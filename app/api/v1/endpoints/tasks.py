@@ -27,6 +27,7 @@ async def create_inbox_task(
     description: str = Form(default=""),
     color: str | None = Form(default=None),
     assignee_employee_id: int | None = Form(default=None),
+    assignee_employee_ids: str = Form(default=""),
     tags: str = Form(default=""),
     files: list[UploadFile] = File(default=[]),
     session: AsyncSession = Depends(get_db_session),
@@ -34,6 +35,7 @@ async def create_inbox_task(
 ) -> TaskRead:
     service = TaskService(session)
     tag_list = [item.strip() for item in (tags or "").split(",") if item.strip()]
+    assignee_ids_list = [int(item.strip()) for item in (assignee_employee_ids or "").split(",") if item.strip()]
     task = await service.create_inbox_task(
         title=title.strip(),
         description=description.strip() or None,
@@ -41,6 +43,7 @@ async def create_inbox_task(
         files=files,
         color=color,
         assignee_employee_id=assignee_employee_id,
+        assignee_employee_ids=assignee_ids_list,
         tags=tag_list,
     )
     return TaskRead.model_validate(task)

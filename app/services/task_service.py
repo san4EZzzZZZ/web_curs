@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.task import Task
+from app.models.task_assignee import TaskAssignee
 from app.models.task_file import TaskFile
 from app.models.task_tag import TaskTag, TaskTagLink
 from app.models.employee_department import EmployeeDepartment
@@ -81,12 +82,29 @@ class TaskService:
         for tag in tag_models:
             self.session.add(TaskTagLink(task_id=task.id, tag_id=tag.id))
 
+    async def _set_task_assignees(self, *, task: Task, user_id: int, employee_ids: list[int]) -> None:
+        await self.session.execute(delete(TaskAssignee).where(TaskAssignee.task_id == task.id))
+        normalized: list[int] = []
+        seen: set[int] = set()
+        for employee_id in employee_ids:
+            value = int(employee_id)
+            if value in seen:
+                continue
+            await self._ensure_assignee_allowed(user_id=user_id, employee_id=value)
+            seen.add(value)
+            normalized.append(value)
+        for employee_id in normalized:
+            self.session.add(TaskAssignee(task_id=task.id, employee_id=employee_id))
+
     async def create_task(self, payload: TaskCreate, user_id: int) -> Task:
         data = payload.model_dump()
         tags = data.pop("tags", [])
+        assignee_employee_ids = data.pop("assignee_employee_ids", []) or []
         assignee_employee_id = data.get("assignee_employee_id")
         if assignee_employee_id is not None:
             await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(assignee_employee_id))
+        if assignee_employee_ids and assignee_employee_id is None:
+            data["assignee_employee_id"] = int(assignee_employee_ids[0])
         if data.get("due_date") is None and data.get("section") in (None, "", "tasks"):
             data["section"] = "inbox"
             data["is_favorite"] = True
@@ -95,6 +113,7 @@ class TaskService:
         task = Task(**data, user_id=user_id)
         self.session.add(task)
         await self.session.flush()
+        await self._set_task_assignees(task=task, user_id=user_id, employee_ids=assignee_employee_ids)
         await self._set_task_tags(task=task, user_id=user_id, tags=tags)
         await self.session.commit()
         task = await self.get_task(task_id=task.id, user_id=user_id)
@@ -107,6 +126,7 @@ class TaskService:
                 selectinload(Task.attachments),
                 selectinload(Task.tag_links).selectinload(TaskTagLink.tag),
                 selectinload(Task.assignee),
+                selectinload(Task.assignee_links),
             )
             .where(Task.id == task_id, Task.user_id == user_id)
         )
@@ -126,6 +146,7 @@ class TaskService:
                 selectinload(Task.attachments),
                 selectinload(Task.tag_links).selectinload(TaskTagLink.tag),
                 selectinload(Task.assignee),
+                selectinload(Task.assignee_links),
             )
             .where(Task.user_id == user_id)
             .order_by(Task.id.desc())
@@ -136,6 +157,9 @@ class TaskService:
     async def update_task(self, task_id: int, payload: TaskUpdate, user_id: int) -> Task:
         task = await self.get_task(task_id=task_id, user_id=user_id)
         updates = payload.model_dump(exclude_unset=True)
+        assignee_employee_ids = None
+        if "assignee_employee_ids" in updates:
+            assignee_employee_ids = updates.pop("assignee_employee_ids") or []
         if "assignee_employee_id" in updates and updates["assignee_employee_id"] is not None:
             await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(updates["assignee_employee_id"]))
         tags = None
@@ -149,6 +173,9 @@ class TaskService:
                 updates.setdefault("section", "tasks")
         for key, value in updates.items():
             setattr(task, key, value)
+        if assignee_employee_ids is not None:
+            task.assignee_employee_id = int(assignee_employee_ids[0]) if assignee_employee_ids else None
+            await self._set_task_assignees(task=task, user_id=user_id, employee_ids=assignee_employee_ids)
         if tags is not None:
             await self._set_task_tags(task=task, user_id=user_id, tags=tags or [])
         await self.session.commit()
@@ -168,6 +195,7 @@ class TaskService:
         files: list,
         color: str | None = None,
         assignee_employee_id: int | None = None,
+        assignee_employee_ids: list[int] | None = None,
         tags: list[str] | None = None,
     ) -> Task:
         if len(files) > self.MAX_FILES_PER_TASK:
@@ -202,6 +230,9 @@ class TaskService:
 
         if assignee_employee_id is not None:
             await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(assignee_employee_id))
+        normalized_ids = [int(v) for v in (assignee_employee_ids or [])]
+        if normalized_ids and assignee_employee_id is None:
+            assignee_employee_id = normalized_ids[0]
 
         task = Task(
             title=title,
@@ -218,6 +249,7 @@ class TaskService:
         )
         self.session.add(task)
         await self.session.flush()
+        await self._set_task_assignees(task=task, user_id=user_id, employee_ids=normalized_ids)
         await self._set_task_tags(task=task, user_id=user_id, tags=tags or [])
         await self.session.commit()
         return await self.get_task(task_id=task.id, user_id=user_id)

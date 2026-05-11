@@ -1098,6 +1098,7 @@ function TasksPage({ token, onLogout }) {
   const [quickDueDate, setQuickDueDate] = useState(null); // Date | null
   const [quickDateSelection, setQuickDateSelection] = useState(null); // { type, date, rangeStart, rangeEnd, startTime, endTime } | null
   const [quickDateAutoDisabled, setQuickDateAutoDisabled] = useState(false);
+  const [quickAssigneeEmployeeIds, setQuickAssigneeEmployeeIds] = useState([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [modalTitle, setModalTitle] = useState("");
   const [modalDescription, setModalDescription] = useState("");
@@ -1107,9 +1108,13 @@ function TasksPage({ token, onLogout }) {
   const [modalColor, setModalColor] = useState("");
   const [isModalColorOpen, setIsModalColorOpen] = useState(false);
   const [modalTagsDraft, setModalTagsDraft] = useState("");
-  const [modalAssigneeEmployeeId, setModalAssigneeEmployeeId] = useState("");
+  const [modalAssigneeEmployeeIds, setModalAssigneeEmployeeIds] = useState([]);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [datePickerTarget, setDatePickerTarget] = useState("quick"); // quick | modal
+  const [showEmployeePicker, setShowEmployeePicker] = useState(false);
+  const [employeePickerTarget, setEmployeePickerTarget] = useState("quick"); // quick | modal
+  const [employeePickerAnchor, setEmployeePickerAnchor] = useState(null); // { top: number, left: number } | null
+  const [employeePickerDraftIds, setEmployeePickerDraftIds] = useState([]);
   const [datePickerTab, setDatePickerTab] = useState("date"); // date | period
   const [datePickerAnchor, setDatePickerAnchor] = useState(null); // { top: number, left: number } | null
   const [datePickerMonth, setDatePickerMonth] = useState(() => {
@@ -1332,6 +1337,11 @@ function TasksPage({ token, onLogout }) {
       return fullName.includes(query) || email.includes(query);
     });
   }, [teamMembers, teamSearch, selectedDepartmentId]);
+
+  const assignableMembers = useMemo(
+    () => teamMembers.filter((member) => member && member.employee_pk),
+    [teamMembers],
+  );
 
   const monthTitle = useMemo(() => formatMonthTitle(calendarMonth), [calendarMonth]);
   const weekDays = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
@@ -1646,6 +1656,47 @@ function TasksPage({ token, onLogout }) {
     openDatePicker(target);
   }
 
+  function openEmployeePickerFromEvent(target, event) {
+    const rect = event?.currentTarget?.getBoundingClientRect?.();
+    if (rect) {
+      const pickerWidth = 320;
+      const gap = 10;
+      const left = Math.max(12, rect.left - pickerWidth - gap);
+      const top = Math.max(12, rect.top);
+      setEmployeePickerAnchor({ left, top });
+    } else {
+      setEmployeePickerAnchor({ left: 12, top: 80 });
+    }
+    setEmployeePickerTarget(target);
+    setEmployeePickerDraftIds(
+      target === "modal" ? [...modalAssigneeEmployeeIds] : [...quickAssigneeEmployeeIds],
+    );
+    setShowEmployeePicker(true);
+  }
+
+  function toggleEmployeeFromPicker(employeeId) {
+    const normalizedId = String(employeeId);
+    setEmployeePickerDraftIds((prev) => {
+      const exists = prev.includes(normalizedId);
+      if (exists) return prev.filter((id) => id !== normalizedId);
+      return [...prev, normalizedId];
+    });
+  }
+
+  function clearEmployeePickerSelection() {
+    setEmployeePickerDraftIds([]);
+  }
+
+  function applyEmployeePickerSelection() {
+    if (employeePickerTarget === "modal") {
+      setModalAssigneeEmployeeIds(employeePickerDraftIds);
+    } else {
+      setQuickAssigneeEmployeeIds(employeePickerDraftIds);
+    }
+    setShowEmployeePicker(false);
+    setEmployeePickerAnchor(null);
+  }
+
   function applyDatePickerSelection() {
     const base = datePickerTab === "period" ? datePickerRangeStart : datePickerDate;
     const minutes = datePickerIntervalEnabled ? (parseTimeToMinutes(datePickerStartTime) ?? 0) : 0;
@@ -1713,6 +1764,20 @@ function TasksPage({ token, onLogout }) {
     window.addEventListener("mousedown", onPointerDown);
     return () => window.removeEventListener("mousedown", onPointerDown);
   }, [showDatePicker]);
+
+  useEffect(() => {
+    if (!showEmployeePicker) return undefined;
+
+    function onPointerDown(event) {
+      const target = event.target;
+      if (target?.closest && target.closest(".employee-picker")) return;
+      setShowEmployeePicker(false);
+      setEmployeePickerAnchor(null);
+    }
+
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [showEmployeePicker]);
 
   function normalizeTagsInput(value) {
     return String(value || "")
@@ -2004,6 +2069,10 @@ function TasksPage({ token, onLogout }) {
     event.preventDefault();
     setError("");
     const title = quickTitle.trim();
+    const assigneeIds = quickAssigneeEmployeeIds
+      .map((id) => Number(id))
+      .filter((id) => Number.isFinite(id));
+    const assigneeId = assigneeIds[0] ?? null;
     if (!title) return;
     try {
       if (taskView === "inbox") {
@@ -2017,6 +2086,8 @@ function TasksPage({ token, onLogout }) {
               priority: "medium",
               due_date: normalizeDueDate(quickDueDate),
               color: quickColor.trim() || null,
+              assignee_employee_id: assigneeId,
+              assignee_employee_ids: assigneeIds,
             }),
           });
         } else {
@@ -2024,6 +2095,8 @@ function TasksPage({ token, onLogout }) {
           formData.append("title", title);
           formData.append("description", "");
           formData.append("color", quickColor.trim() || "");
+          formData.append("assignee_employee_id", assigneeId ? String(assigneeId) : "");
+          formData.append("assignee_employee_ids", assigneeIds.join(","));
           await authRequestForm("/tasks/inbox", token, formData, { method: "POST" });
         }
       } else {
@@ -2037,6 +2110,8 @@ function TasksPage({ token, onLogout }) {
             priority: "medium",
             due_date: dueDate ? normalizeDueDate(dueDate) : null,
             color: quickColor.trim() || null,
+            assignee_employee_id: assigneeId,
+            assignee_employee_ids: assigneeIds,
           }),
         });
       }
@@ -2044,6 +2119,7 @@ function TasksPage({ token, onLogout }) {
       setQuickColor("");
       setIsQuickColorOpen(false);
       setQuickDueDate(null);
+      setQuickAssigneeEmployeeIds([]);
       await loadTasks();
     } catch (err) {
       setError(err.message);
@@ -2056,7 +2132,10 @@ function TasksPage({ token, onLogout }) {
     setError("");
     try {
       const tags = normalizeTagsInput(modalTagsDraft);
-      const assigneeId = modalAssigneeEmployeeId ? Number(modalAssigneeEmployeeId) : null;
+      const assigneeIds = modalAssigneeEmployeeIds
+        .map((id) => Number(id))
+        .filter((id) => Number.isFinite(id));
+      const assigneeId = assigneeIds[0] ?? null;
       const color = modalColor.trim() || null;
       if (modalDueDate) {
         const description = modalDescription.trim();
@@ -2070,6 +2149,7 @@ function TasksPage({ token, onLogout }) {
             due_date: normalizeDueDate(modalDueDate),
             color,
             assignee_employee_id: assigneeId,
+            assignee_employee_ids: assigneeIds,
             tags,
           }),
         });
@@ -2079,6 +2159,7 @@ function TasksPage({ token, onLogout }) {
         formData.append("description", modalDescription.trim());
         formData.append("color", color || "");
         formData.append("assignee_employee_id", assigneeId ? String(assigneeId) : "");
+        formData.append("assignee_employee_ids", assigneeIds.join(","));
         formData.append("tags", tags.join(","));
         modalFiles.forEach((file) => formData.append("files", file));
         await authRequestForm("/tasks/inbox", token, formData, { method: "POST" });
@@ -2088,7 +2169,7 @@ function TasksPage({ token, onLogout }) {
       setModalFiles([]);
       setModalColor("");
       setModalTagsDraft("");
-      setModalAssigneeEmployeeId("");
+      setModalAssigneeEmployeeIds([]);
       setIsModalColorOpen(false);
       setModalDueDate(null);
       setShowCreateModal(false);
@@ -2215,7 +2296,7 @@ function TasksPage({ token, onLogout }) {
       setModalFiles([]);
       setModalColor("");
       setModalTagsDraft("");
-      setModalAssigneeEmployeeId("");
+      setModalAssigneeEmployeeIds([]);
       setIsModalColorOpen(false);
       setModalDueDate(startOfDay(startAt));
       setScheduleSelection(null);
@@ -2476,7 +2557,7 @@ function TasksPage({ token, onLogout }) {
             setModalDueDate(null);
             setModalColor("");
             setModalTagsDraft("");
-            setModalAssigneeEmployeeId("");
+            setModalAssigneeEmployeeIds([]);
             setIsModalColorOpen(false);
             setModalDueDate(null);
             setModalDateSelection(null);
@@ -3010,11 +3091,32 @@ function TasksPage({ token, onLogout }) {
             <div className="quick-add-actions">
               <button
                 type="button"
-                className="quick-action-btn"
+                className={`quick-action-btn date-btn ${quickAssigneeEmployeeIds.length ? "quick-action-btn-date-active" : ""}`}
                 aria-label="Исполнитель"
                 title="Исполнитель"
-                onClick={() => notify("Назначение исполнителя пока не реализовано")}
+                onClick={(e) => openEmployeePickerFromEvent("quick", e)}
               >
+                {quickAssigneeEmployeeIds.length ? (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    className="date-clear"
+                    aria-label="Сбросить сотрудников"
+                    title="Сбросить сотрудников"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setQuickAssigneeEmployeeIds([]);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setQuickAssigneeEmployeeIds([]);
+                      }
+                    }}
+                  >
+                    ×
+                  </span>
+                ) : null}
                 <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="2" />
                   <path
@@ -3153,7 +3255,14 @@ function TasksPage({ token, onLogout }) {
                       )}
                       <small>{task.description || " "}</small>
                       {task.due_date ? <small className="inbox-due">{formatDueDate(task.due_date)}</small> : null}
-                      {task.assignee_employee_id ? (
+                      {Array.isArray(task.assignee_employee_ids) && task.assignee_employee_ids.length ? (
+                        <small className="inbox-due">
+                          Исполнители: {task.assignee_employee_ids
+                            .map((id) => teamMembers.find((m) => String(m.employee_pk) === String(id))?.full_name)
+                            .filter(Boolean)
+                            .join(", ") || "—"}
+                        </small>
+                      ) : task.assignee_employee_id ? (
                         <small className="inbox-due">
                           Исполнитель: {teamMembers.find((m) => String(m.employee_pk) === String(task.assignee_employee_id))?.full_name || "—"}
                         </small>
@@ -3673,24 +3782,6 @@ function TasksPage({ token, onLogout }) {
                     onChange={(e) => setModalTagsDraft(e.target.value)}
                   />
 
-                  <label className="task-modal-label task-modal-label-with-icon">
-                    <span className="task-modal-label-icon" aria-hidden="true">👤</span>
-                    Исполнитель
-                  </label>
-                  <select
-                    className="task-modal-select"
-                    value={modalAssigneeEmployeeId}
-                    onChange={(e) => setModalAssigneeEmployeeId(e.target.value)}
-                  >
-                    <option value="">Не назначен</option>
-                    {teamMembers
-                      .filter((m) => m && m.employee_pk)
-                      .map((member) => (
-                        <option key={member.employee_pk} value={String(member.employee_pk)}>
-                          {member.full_name} ({member.email})
-                        </option>
-                      ))}
-                  </select>
                 </div>
 
                 <div className="task-modal-files">
@@ -3714,11 +3805,32 @@ function TasksPage({ token, onLogout }) {
                 <>
                     <button
                       type="button"
-                      className="task-modal-side-btn quick-action-btn"
+                      className={`task-modal-side-btn quick-action-btn date-btn ${modalAssigneeEmployeeIds.length ? "quick-action-btn-date-active" : ""}`}
                       aria-label="Исполнитель"
                       title="Исполнитель"
-                      onClick={() => notify("Назначение исполнителя пока не реализовано")}
+                      onClick={(e) => openEmployeePickerFromEvent("modal", e)}
                     >
+                      {modalAssigneeEmployeeIds.length ? (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          className="date-clear"
+                          aria-label="Сбросить сотрудников"
+                          title="Сбросить сотрудников"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setModalAssigneeEmployeeIds([]);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setModalAssigneeEmployeeIds([]);
+                            }
+                          }}
+                        >
+                          ×
+                        </span>
+                      ) : null}
                       <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                         <circle cx="12" cy="8" r="3.5" fill="none" stroke="currentColor" strokeWidth="2" />
                         <path
@@ -3737,7 +3849,6 @@ function TasksPage({ token, onLogout }) {
                       title="Дата"
                       onClick={(e) => openDatePickerFromEvent("modal", e)}
                     >
-                      {modalDueDate ? <span className="date-indicator" aria-hidden="true">{new Date(modalDueDate).getDate()}</span> : null}
                       {modalDueDate ? (
                         <span
                           role="button"
@@ -4054,6 +4165,48 @@ function TasksPage({ token, onLogout }) {
               </button>
               <button type="button" className="date-picker-reset" onClick={resetDatePickerSelection}>
                 Сбросить
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {showEmployeePicker && (
+        <div
+          className="date-picker-popover"
+          style={employeePickerAnchor ? { top: `${employeePickerAnchor.top}px`, left: `${employeePickerAnchor.left}px` } : undefined}
+        >
+          <section className="employee-picker">
+            <div className="employee-picker-head">
+              <p>Сотрудники</p>
+              <button
+                type="button"
+                className="employee-picker-clear"
+                  onClick={clearEmployeePickerSelection}
+              >
+                Сбросить
+              </button>
+            </div>
+            <div className="employee-picker-list">
+              {assignableMembers.map((member) => {
+                const isSelected = employeePickerDraftIds.includes(String(member.employee_pk));
+                return (
+                  <button
+                    key={member.employee_pk}
+                    type="button"
+                    className={`employee-picker-item ${isSelected ? "employee-picker-item-selected" : ""}`}
+                    onClick={() => toggleEmployeeFromPicker(member.employee_pk)}
+                  >
+                    <span className="employee-picker-name">{member.full_name}</span>
+                    <span className="employee-picker-email">{member.email}</span>
+                  </button>
+                );
+              })}
+              {!assignableMembers.length && <p className="employee-picker-empty">Нет сотрудников для назначения</p>}
+            </div>
+            <div className="employee-picker-actions">
+              <button type="button" className="date-picker-save" onClick={applyEmployeePickerSelection}>
+                Сохранить
               </button>
             </div>
           </section>

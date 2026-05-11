@@ -17,6 +17,7 @@ from app.models import (
     EmployeeDepartment,
     InviteToken,
     Task,
+    TaskAssignee,
     TaskFile,
     User,
 )
