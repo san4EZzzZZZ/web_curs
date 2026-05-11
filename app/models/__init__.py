@@ -11,6 +11,7 @@ from app.models.board_column import BoardColumn
 from app.models.board_card import BoardCard
 from app.models.task_tag import TaskTag, TaskTagLink
 from app.models.task_assignee import TaskAssignee
+from app.models.project import Project
 
 __all__ = [
     "User",
@@ -27,4 +28,5 @@ __all__ = [
     "TaskTag",
     "TaskTagLink",
     "TaskAssignee",
+    "Project",
 ]

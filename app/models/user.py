@@ -29,3 +29,8 @@ class User(Base):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+    projects: Mapped[list["Project"]] = relationship(
+        back_populates="owner",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )

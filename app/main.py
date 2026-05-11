@@ -16,6 +16,7 @@ from app.models import (
     Employee,
     EmployeeDepartment,
     InviteToken,
+    Project,
     Task,
     TaskAssignee,
     TaskFile,
@@ -45,6 +46,28 @@ async def on_startup() -> None:
         await connection.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS color VARCHAR(32)"))
         await connection.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assignee_employee_id INTEGER"))
         await connection.execute(text("ALTER TABLE employee_departments ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'member'"))
+        await connection.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS is_favorite BOOLEAN NOT NULL DEFAULT FALSE"))
+        await connection.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"))
+        await connection.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS parent_id INTEGER"))
+        await connection.execute(
+            text(
+                """
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1
+                        FROM pg_constraint
+                        WHERE conname = 'fk_projects_parent_id_projects'
+                    ) THEN
+                        ALTER TABLE projects
+                        ADD CONSTRAINT fk_projects_parent_id_projects
+                        FOREIGN KEY (parent_id) REFERENCES projects(id) ON DELETE CASCADE;
+                    END IF;
+                END
+                $$;
+                """
+            )
+        )
 
 
 def frontend_index() -> FileResponse:

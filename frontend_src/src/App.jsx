@@ -1134,10 +1134,12 @@ function TasksPage({ token, onLogout }) {
   const [taskView, setTaskView] = useState("today");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [boards, setBoards] = useState([]);
+  const [projects, setProjects] = useState([]);
   const [activeBoardId, setActiveBoardId] = useState(null);
   const [activeBoard, setActiveBoard] = useState(null);
   const [boardsLoading, setBoardsLoading] = useState(false);
   const [boardsError, setBoardsError] = useState("");
+  const [projectsError, setProjectsError] = useState("");
   const [boardsSearch, setBoardsSearch] = useState("");
   const [boardsFilter, setBoardsFilter] = useState("all"); // all | with_description | without_description
   const [isBoardsSearchOpen, setIsBoardsSearchOpen] = useState(false);
@@ -1156,6 +1158,11 @@ function TasksPage({ token, onLogout }) {
   const [showAddBoardModal, setShowAddBoardModal] = useState(false);
   const [boardForm, setBoardForm] = useState({ name: "" });
   const [boardFormError, setBoardFormError] = useState("");
+  const [showProjectModal, setShowProjectModal] = useState(false);
+  const [projectForm, setProjectForm] = useState({ name: "", parentId: null });
+  const [projectFormError, setProjectFormError] = useState("");
+  const [projectEditId, setProjectEditId] = useState(null);
+  const [projectMenuId, setProjectMenuId] = useState(null);
   const [toast, setToast] = useState(null); // { message: string }
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
@@ -1171,6 +1178,7 @@ function TasksPage({ token, onLogout }) {
   const [scheduleSelection, setScheduleSelection] = useState(null); // { startIndex, endIndex }
   const scheduleStartIndexRef = useRef(null);
   const assigneeMenuRef = useRef(null);
+  const projectMenuRef = useRef(null);
   const [teamSearch, setTeamSearch] = useState("");
   const [teamNotice, setTeamNotice] = useState("");
   const [departments, setDepartments] = useState([]);
@@ -1342,6 +1350,25 @@ function TasksPage({ token, onLogout }) {
     () => teamMembers.filter((member) => member && member.employee_pk),
     [teamMembers],
   );
+  const rootProjects = useMemo(
+    () => projects.filter((project) => !project.parent_id),
+    [projects],
+  );
+  const favoriteProjects = useMemo(
+    () => projects.filter((project) => project.is_favorite),
+    [projects],
+  );
+  const projectChildrenMap = useMemo(() => {
+    const map = new Map();
+    projects.forEach((project) => {
+      if (!project.parent_id) return;
+      const key = String(project.parent_id);
+      const list = map.get(key) || [];
+      list.push(project);
+      map.set(key, list);
+    });
+    return map;
+  }, [projects]);
 
   const monthTitle = useMemo(() => formatMonthTitle(calendarMonth), [calendarMonth]);
   const weekDays = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
@@ -1417,6 +1444,16 @@ function TasksPage({ token, onLogout }) {
     }
   }
 
+  async function loadProjects() {
+    setProjectsError("");
+    try {
+      const data = await authRequest("/projects", token, { method: "GET" });
+      setProjects(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setProjectsError(err.message);
+    }
+  }
+
   async function loadActiveBoard(boardId) {
     if (!boardId) return;
     setBoardsError("");
@@ -1431,6 +1468,11 @@ function TasksPage({ token, onLogout }) {
 
   useEffect(() => {
     loadBoards();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  useEffect(() => {
+    loadProjects();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
@@ -1596,6 +1638,20 @@ function TasksPage({ token, onLogout }) {
     }
     return undefined;
   }, [assigneeMenuTaskId]);
+
+  useEffect(() => {
+    function onPointerDown(event) {
+      if (!projectMenuRef.current) return;
+      if (!projectMenuRef.current.contains(event.target)) {
+        setProjectMenuId(null);
+      }
+    }
+    if (projectMenuId !== null) {
+      window.addEventListener("mousedown", onPointerDown);
+      return () => window.removeEventListener("mousedown", onPointerDown);
+    }
+    return undefined;
+  }, [projectMenuId]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -2351,7 +2407,6 @@ function TasksPage({ token, onLogout }) {
       return { ...column, cards: filteredCards };
     });
   }, [activeBoard, boardsSearch, boardsFilter]);
-
   const modalHeaderTitle = useMemo(() => {
     const sel = modalDateSelection;
     if (!sel && !modalDueDate) return "Новая задача";
@@ -2385,6 +2440,83 @@ function TasksPage({ token, onLogout }) {
     setBoardForm({ name: "" });
     setBoardFormError("");
     setShowAddBoardModal(true);
+  }
+
+  function openCreateProjectModal(parentId = null) {
+    setProjectEditId(null);
+    setProjectForm({ name: "", parentId });
+    setProjectFormError("");
+    setShowProjectModal(true);
+  }
+
+  function openRenameProjectModal(project) {
+    setProjectEditId(project.id);
+    setProjectForm({ name: project.name || "", parentId: project.parent_id ?? null });
+    setProjectFormError("");
+    setProjectMenuId(null);
+    setShowProjectModal(true);
+  }
+
+  async function saveProject(event) {
+    event.preventDefault();
+    const name = String(projectForm.name || "").trim();
+    if (!name) {
+      setProjectFormError("Введите название проекта");
+      return;
+    }
+    try {
+      if (projectEditId) {
+        await authRequest(`/projects/${projectEditId}`, token, {
+          method: "PATCH",
+          body: JSON.stringify({ name }),
+        });
+        notify("Проект переименован");
+      } else {
+        await authRequest("/projects", token, {
+          method: "POST",
+          body: JSON.stringify({
+            name,
+            is_favorite: false,
+            parent_id: projectForm.parentId,
+          }),
+        });
+        notify("Проект создан");
+      }
+      setShowProjectModal(false);
+      setProjectForm({ name: "", parentId: null });
+      setProjectEditId(null);
+      await loadProjects();
+    } catch (err) {
+      setProjectFormError(err.message);
+    }
+  }
+
+  async function toggleProjectFavorite(project) {
+    try {
+      await authRequest(`/projects/${project.id}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ is_favorite: !project.is_favorite }),
+      });
+      await loadProjects();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setProjectMenuId(null);
+    }
+  }
+
+  async function deleteProject(project) {
+    const ok = window.confirm(`Удалить проект "${project.name}"?`);
+    if (!ok) return;
+    try {
+      await authRequest(`/projects/${project.id}`, token, { method: "DELETE" });
+      notify("Проект удален");
+      await loadProjects();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setProjectMenuId(null);
+    }
   }
 
   async function addBoard(event) {
@@ -2858,15 +2990,146 @@ function TasksPage({ token, onLogout }) {
           <div className="side-nav-section">
             <div className="side-nav-section-head">
               <span>Избранные проекты</span>
-              <button type="button" aria-label="Добавить">＋</button>
+              <button type="button" aria-label="Добавить" onClick={() => openCreateProjectModal(null)}>＋</button>
+            </div>
+            <div className="projects-nav-list">
+              {!favoriteProjects.length && <p className="projects-empty">Нет избранных проектов</p>}
+              {favoriteProjects.map((project) => (
+                <article key={`fav-${project.id}`} className="project-row">
+                  <button type="button" className="project-main-btn">
+                    <span className="project-folder-icon" aria-hidden="true">📁</span>
+                    <span className="project-name">{project.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="project-menu-toggle"
+                    aria-label="Меню проекта"
+                    onClick={() => setProjectMenuId((prev) => (prev === project.id ? null : project.id))}
+                  >
+                    ⋯
+                  </button>
+                  {projectMenuId === project.id && (
+                    <div className="project-item-menu" ref={projectMenuRef}>
+                      <button type="button" className="project-menu-item" onClick={() => openRenameProjectModal(project)}>
+                        ✎ Переименовать
+                      </button>
+                      <button
+                        type="button"
+                        className="project-menu-item"
+                        onClick={() => {
+                          openCreateProjectModal(project.id);
+                          setProjectMenuId(null);
+                        }}
+                      >
+                        ＋ Создать подпроект
+                      </button>
+                      <button type="button" className="project-menu-item" onClick={() => toggleProjectFavorite(project)}>
+                        {project.is_favorite ? "☆ Убрать из избранного" : "★ Добавить в избранное"}
+                      </button>
+                      <button type="button" className="project-menu-item project-menu-item-danger" onClick={() => deleteProject(project)}>
+                        🗑 Удалить
+                      </button>
+                    </div>
+                  )}
+                </article>
+              ))}
             </div>
           </div>
 
           <div className="side-nav-section">
             <div className="side-nav-section-head">
               <span>Мои проекты</span>
-              <button type="button" aria-label="Добавить">＋</button>
+              <button type="button" aria-label="Добавить" onClick={() => openCreateProjectModal(null)}>＋</button>
             </div>
+            <div className="projects-nav-list">
+              {!rootProjects.length && <p className="projects-empty">Добавьте первый проект</p>}
+              {rootProjects.map((project) => {
+                const childProjects = projectChildrenMap.get(String(project.id)) || [];
+                return (
+                  <div key={project.id}>
+                    <article className="project-row">
+                      <button type="button" className="project-main-btn">
+                        <span className="project-folder-icon" aria-hidden="true">📁</span>
+                        <span className="project-name">{project.name}</span>
+                        {project.is_favorite ? <span className="project-favorite-mark" title="В избранном">★</span> : null}
+                      </button>
+                      <button
+                        type="button"
+                        className="project-menu-toggle"
+                        aria-label="Меню проекта"
+                        onClick={() => setProjectMenuId((prev) => (prev === project.id ? null : project.id))}
+                      >
+                        ⋯
+                      </button>
+                      {projectMenuId === project.id && (
+                        <div className="project-item-menu" ref={projectMenuRef}>
+                          <button type="button" className="project-menu-item" onClick={() => openRenameProjectModal(project)}>
+                            ✎ Переименовать
+                          </button>
+                          <button
+                            type="button"
+                            className="project-menu-item"
+                            onClick={() => {
+                              openCreateProjectModal(project.id);
+                              setProjectMenuId(null);
+                            }}
+                          >
+                            ＋ Создать подпроект
+                          </button>
+                          <button type="button" className="project-menu-item" onClick={() => toggleProjectFavorite(project)}>
+                            {project.is_favorite ? "☆ Убрать из избранного" : "★ Добавить в избранное"}
+                          </button>
+                          <button type="button" className="project-menu-item project-menu-item-danger" onClick={() => deleteProject(project)}>
+                            🗑 Удалить
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                    {childProjects.map((child) => (
+                      <article key={child.id} className="project-row project-row-sub">
+                        <button type="button" className="project-main-btn">
+                          <span className="project-folder-icon" aria-hidden="true">📂</span>
+                          <span className="project-name">{child.name}</span>
+                          {child.is_favorite ? <span className="project-favorite-mark" title="В избранном">★</span> : null}
+                        </button>
+                        <button
+                          type="button"
+                          className="project-menu-toggle"
+                          aria-label="Меню подпроекта"
+                          onClick={() => setProjectMenuId((prev) => (prev === child.id ? null : child.id))}
+                        >
+                          ⋯
+                        </button>
+                        {projectMenuId === child.id && (
+                          <div className="project-item-menu" ref={projectMenuRef}>
+                            <button type="button" className="project-menu-item" onClick={() => openRenameProjectModal(child)}>
+                              ✎ Переименовать
+                            </button>
+                            <button
+                              type="button"
+                              className="project-menu-item"
+                              onClick={() => {
+                                openCreateProjectModal(child.id);
+                                setProjectMenuId(null);
+                              }}
+                            >
+                              ＋ Создать подпроект
+                            </button>
+                            <button type="button" className="project-menu-item" onClick={() => toggleProjectFavorite(child)}>
+                              {child.is_favorite ? "☆ Убрать из избранного" : "★ Добавить в избранное"}
+                            </button>
+                            <button type="button" className="project-menu-item project-menu-item-danger" onClick={() => deleteProject(child)}>
+                              🗑 Удалить
+                            </button>
+                          </div>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+            {projectsError && <p className="error auth-error">{projectsError}</p>}
           </div>
         </>
         )}
@@ -3736,6 +3999,41 @@ function TasksPage({ token, onLogout }) {
           );
         })}
       </aside>
+      )}
+
+      {showProjectModal && (
+        <div className="task-modal-overlay" onClick={() => setShowProjectModal(false)}>
+          <section className="project-modal" onClick={(event) => event.stopPropagation()}>
+            <header className="project-modal-head">
+              <p>{projectEditId ? "Переименовать проект" : "Добавить проект"}</p>
+              <button type="button" className="task-modal-close" onClick={() => setShowProjectModal(false)}>
+                ✕
+              </button>
+            </header>
+            <form className="project-modal-body" onSubmit={saveProject}>
+              <input
+                autoFocus
+                type="text"
+                placeholder="Введите название"
+                value={projectForm.name}
+                maxLength={255}
+                onChange={(event) => setProjectForm((prev) => ({ ...prev, name: event.target.value }))}
+              />
+              <div className="project-modal-note">
+                <p>Для чего нужны проекты</p>
+                <ul>
+                  <li>Группировать задачи по тематике для четкой структуры рабочих процессов.</li>
+                  <li>Работать над задачами совместно для улучшения координации в команде.</li>
+                  <li>Организовывать разные виды деятельности, такие как рабочие цели, личные планы и хобби.</li>
+                </ul>
+              </div>
+              {projectFormError && <p className="error auth-error">{projectFormError}</p>}
+              <div className="project-modal-actions">
+                <button type="submit" className="btn btn-accent btn-continue">Сохранить</button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
 
       {showCreateModal && (
