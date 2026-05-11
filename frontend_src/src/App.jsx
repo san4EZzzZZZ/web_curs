@@ -57,9 +57,21 @@ function FloatingBrand() {
 
 function normalizeDueDate(value) {
   if (!value) return null;
-  const date = new Date(value);
+  const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toISOString();
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mi = String(date.getMinutes()).padStart(2, "0");
+  const ss = String(date.getSeconds()).padStart(2, "0");
+  const ms = String(date.getMilliseconds()).padStart(3, "0");
+  const offsetMin = -date.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetMin);
+  const oh = String(Math.floor(abs / 60)).padStart(2, "0");
+  const om = String(abs % 60).padStart(2, "0");
+  return `${y}-${m}-${d}T${hh}:${mi}:${ss}.${ms}${sign}${oh}:${om}`;
 }
 
 function toDateTimeLocalValue(date) {
@@ -188,7 +200,10 @@ function formatInboxDueMeta(value) {
     const isMidnight = date.getHours() === 0 && date.getMinutes() === 0;
     return isMidnight ? "Сегодня" : `Сегодня, ${hm}`;
   }
-  return date.toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const datePart = date.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+  const timePart = date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const isMidnight = date.getHours() === 0 && date.getMinutes() === 0;
+  return isMidnight ? datePart : `${datePart}, ${timePart}`;
 }
 
 function dateKey(date) {
@@ -1283,12 +1298,21 @@ function TasksPage({ token, onLogout }) {
   const selectedKey = useMemo(() => (selectedDate ? dateKey(selectedDate) : todayKey), [selectedDate, todayKey]);
 
   const taskDateKeys = useMemo(() => {
+    const taskById = new Map(tasks.map((t) => [t.id, t]));
     const keys = new Set();
     tasks.forEach((task) => {
-      if (!task.due_date) return;
-      const parsed = new Date(task.due_date);
-      if (Number.isNaN(parsed.getTime())) return;
-      keys.add(dateKey(startOfDay(parsed)));
+      if (task.due_date) {
+        const parsed = new Date(task.due_date);
+        if (!Number.isNaN(parsed.getTime())) keys.add(dateKey(startOfDay(parsed)));
+        return;
+      }
+      if (task.parent_task_id) {
+        const parent = taskById.get(task.parent_task_id);
+        if (parent?.due_date) {
+          const parsed = new Date(parent.due_date);
+          if (!Number.isNaN(parsed.getTime())) keys.add(dateKey(startOfDay(parsed)));
+        }
+      }
     });
     return keys;
   }, [tasks]);
@@ -1325,61 +1349,115 @@ function TasksPage({ token, onLogout }) {
   }, [calendarMonth]);
 
   const visibleTasks = useMemo(() => {
+    const taskById = new Map(tasks.map((t) => [t.id, t]));
+
+    const calendarDayKeyForTask = (task) => {
+      if (task.due_date) {
+        const parsed = new Date(task.due_date);
+        if (Number.isNaN(parsed.getTime())) return null;
+        return dateKey(startOfDay(parsed));
+      }
+      if (task.parent_task_id) {
+        const parent = taskById.get(task.parent_task_id);
+        if (parent?.due_date) {
+          const parsed = new Date(parent.due_date);
+          if (Number.isNaN(parsed.getTime())) return null;
+          return dateKey(startOfDay(parsed));
+        }
+      }
+      return null;
+    };
+
+    const effectiveDueMs = (task) => {
+      if (task.due_date) {
+        const t = new Date(task.due_date).getTime();
+        return Number.isNaN(t) ? 0 : t;
+      }
+      const parent = task.parent_task_id ? taskById.get(task.parent_task_id) : null;
+      if (parent?.due_date) {
+        const t = new Date(parent.due_date).getTime();
+        return Number.isNaN(t) ? 0 : t;
+      }
+      return 0;
+    };
+
     const applySortAndFilter = (list) => {
       const statusFiltered = filterStatus === "all" ? list : list.filter((task) => task.status === filterStatus);
-      const sorted = statusFiltered.sort((a, b) => {
-        const aTime = a.due_date ? new Date(a.due_date).getTime() : 0;
-        const bTime = b.due_date ? new Date(b.due_date).getTime() : 0;
-        return aTime - bTime;
-      });
-      return taskSortOrder === "asc" ? sorted : sorted.reverse();
-    };
-    if (taskView === "inbox") {
-      const list = tasks.filter((task) => task.section === "inbox");
-      const filtered = filterStatus === "all" ? list : list.filter((task) => task.status === filterStatus);
-      return [...filtered].sort((a, b) => {
+      const sorted = [...statusFiltered].sort((a, b) => {
         const ao = Number(a.sort_order) || 0;
         const bo = Number(b.sort_order) || 0;
         if (ao !== bo) return ao - bo;
         return b.id - a.id;
       });
+      return taskSortOrder === "asc" ? sorted : sorted.reverse();
+    };
+    if (taskView === "inbox") {
+      return applySortAndFilter(tasks.filter((task) => task.section === "inbox"));
     }
     if (taskView === "overdue") {
       const now = Date.now();
       return applySortAndFilter(
-        tasks.filter((task) => task.due_date && new Date(task.due_date).getTime() < now && task.status !== "done")
+        tasks.filter((task) => {
+          if (task.status === "done") return false;
+          if (task.due_date) {
+            const t = new Date(task.due_date).getTime();
+            if (!Number.isNaN(t) && t < now) return true;
+          }
+          if (task.parent_task_id) {
+            const parent = taskById.get(task.parent_task_id);
+            if (parent && parent.status !== "done" && parent.due_date) {
+              const pt = new Date(parent.due_date).getTime();
+              if (!Number.isNaN(pt) && pt < now) return true;
+            }
+          }
+          return false;
+        }),
       );
     }
     if (taskView === "date") {
       return applySortAndFilter(
-        tasks.filter((task) => {
-          if (!task.due_date) return false;
-          const parsed = new Date(task.due_date);
-          if (Number.isNaN(parsed.getTime())) return false;
-          return dateKey(startOfDay(parsed)) === selectedKey;
-        })
+        tasks.filter((task) => calendarDayKeyForTask(task) === selectedKey),
       );
     }
     return applySortAndFilter(
-      tasks.filter((task) => {
-        if (!task.due_date) return false;
-        const parsed = new Date(task.due_date);
-        if (Number.isNaN(parsed.getTime())) return false;
-        return dateKey(startOfDay(parsed)) === todayKey;
-      })
+      tasks.filter((task) => calendarDayKeyForTask(task) === todayKey),
     );
   }, [tasks, taskView, selectedKey, todayKey, filterStatus, taskSortOrder]);
 
   const tasksForSelectedDate = useMemo(() => {
     if (!selectedDate) return [];
-    return tasks
-      .filter((task) => {
-        if (!task.due_date) return false;
+    const taskById = new Map(tasks.map((t) => [t.id, t]));
+    const dayKey = (task) => {
+      if (task.due_date) {
         const parsed = new Date(task.due_date);
-        if (Number.isNaN(parsed.getTime())) return false;
-        return dateKey(startOfDay(parsed)) === selectedKey;
-      })
-      .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime());
+        if (Number.isNaN(parsed.getTime())) return null;
+        return dateKey(startOfDay(parsed));
+      }
+      if (task.parent_task_id) {
+        const parent = taskById.get(task.parent_task_id);
+        if (parent?.due_date) {
+          const parsed = new Date(parent.due_date);
+          if (Number.isNaN(parsed.getTime())) return null;
+          return dateKey(startOfDay(parsed));
+        }
+      }
+      return null;
+    };
+    const sortMs = (task) => {
+      if (task.due_date) {
+        const t = new Date(task.due_date).getTime();
+        return Number.isNaN(t) ? 0 : t;
+      }
+      const parent = task.parent_task_id ? taskById.get(task.parent_task_id) : null;
+      if (parent?.due_date) {
+        const t = new Date(parent.due_date).getTime();
+        return Number.isNaN(t) ? 0 : t;
+      }
+      return 0;
+    };
+    return tasks
+      .filter((task) => dayKey(task) === selectedKey)
+      .sort((a, b) => sortMs(a) - sortMs(b));
   }, [tasks, selectedDate, selectedKey]);
 
   const taskTitle = useMemo(() => {
@@ -2234,6 +2312,26 @@ function TasksPage({ token, onLogout }) {
       .filter(Boolean);
   }
 
+  /** Исполнители с бэкенда, кроме владельца (у него задача и так видна). */
+  function getDelegatedAssigneesForTask(task) {
+    const rawIds = [];
+    if (Array.isArray(task.assignee_employee_ids) && task.assignee_employee_ids.length) {
+      task.assignee_employee_ids.forEach((x) => rawIds.push(String(x)));
+    } else if (task.assignee_employee_id != null && task.assignee_employee_id !== "") {
+      rawIds.push(String(task.assignee_employee_id));
+    }
+    const seen = new Set();
+    const out = [];
+    rawIds.forEach((pk) => {
+      if (seen.has(pk)) return;
+      seen.add(pk);
+      const member = teamMembers.find((m) => String(m.employee_pk) === pk);
+      if (!member || member.id === ownerMemberId) return;
+      out.push(member);
+    });
+    return out;
+  }
+
   function toggleTaskAccess(taskId, memberId) {
     const key = String(taskId);
     setTaskAccessMap((prev) => {
@@ -2847,7 +2945,7 @@ function TasksPage({ token, onLogout }) {
       Array.isArray(parentTask.assignee_employee_ids) ? parentTask.assignee_employee_ids.map(String) : [],
     );
     setModalProjectId(parentTask.project_id ?? null);
-    setModalDueDate(null);
+    setModalDueDate(parentTask.due_date ? new Date(parentTask.due_date) : null);
     setShowCreateModal(true);
   }
 
@@ -4321,19 +4419,22 @@ function TasksPage({ token, onLogout }) {
               const wf = task.workflow_status || "not_started";
               const done = task.status === "done";
               const dueMeta = formatInboxDueMeta(task.due_date);
+              const delegatedAssignees = getDelegatedAssigneesForTask(task);
+              const isReorderView = ["inbox", "today", "overdue"].includes(taskView);
+
               return (
                 <article
                   key={task.id}
-                  className={`inbox-item ${done ? "inbox-item-done" : ""} ${inboxDragOverTaskId === task.id ? "inbox-item-drag-over" : ""}`}
+                  className={`inbox-item ${task.parent_task_id ? "inbox-item-subtask" : ""} ${done ? "inbox-item-done" : ""} ${inboxDragOverTaskId === task.id ? "inbox-item-drag-over" : ""}`}
                   onDragOver={(e) => {
-                    if (taskView !== "inbox" || !inboxReorderDragId || inboxReorderDragId === task.id) return;
+                    if (!isReorderView || !inboxReorderDragId || inboxReorderDragId === task.id) return;
                     e.preventDefault();
                     e.dataTransfer.dropEffect = "move";
                     setInboxDragOverTaskId(task.id);
                   }}
                   onDragLeave={() => setInboxDragOverTaskId((cur) => (cur === task.id ? null : cur))}
                   onDrop={async (e) => {
-                    if (taskView !== "inbox") return;
+                    if (!isReorderView) return;
                     e.preventDefault();
                     const raw = e.dataTransfer.getData("text/plain");
                     const dragId = raw ? Number(raw) : inboxReorderDragId;
@@ -4358,26 +4459,28 @@ function TasksPage({ token, onLogout }) {
                     setInboxDragOverTaskId(null);
                   }}
                 >
-                  {taskView === "inbox" ? (
-                    <button
-                      type="button"
-                      className="inbox-drag-handle"
-                      draggable
-                      title="Перетащить"
-                      aria-label="Изменить порядок"
-                      onDragStart={(e) => {
-                        e.dataTransfer.effectAllowed = "move";
-                        e.dataTransfer.setData("text/plain", String(task.id));
-                        setInboxReorderDragId(task.id);
-                      }}
-                      onDragEnd={() => {
-                        setInboxReorderDragId(null);
-                        setInboxDragOverTaskId(null);
-                      }}
-                    >
-                      <span className="inbox-drag-dots" aria-hidden="true">⋮⋮</span>
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    className={`inbox-drag-handle ${isReorderView ? "inbox-drag-handle-reorder" : "inbox-drag-handle-affordance"}`}
+                    draggable={isReorderView}
+                    title={isReorderView ? "Перетащить" : "Порядок: только во «Входящие», «Сегодня» и «Просроченные»"}
+                    aria-label={isReorderView ? "Изменить порядок" : "Ручка задачи"}
+                    onDragStart={(e) => {
+                      if (!isReorderView) {
+                        e.preventDefault();
+                        return;
+                      }
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", String(task.id));
+                      setInboxReorderDragId(task.id);
+                    }}
+                    onDragEnd={() => {
+                      setInboxReorderDragId(null);
+                      setInboxDragOverTaskId(null);
+                    }}
+                  >
+                    <span className="inbox-drag-dots" aria-hidden="true">⋮⋮</span>
+                  </button>
                   <div className="inbox-item-inner">
                     <div className="inbox-item-main">
                       <div className="inbox-status-block">
@@ -4420,7 +4523,18 @@ function TasksPage({ token, onLogout }) {
                               className={`task-workflow-item task-workflow-item-complete ${done ? "task-workflow-item-active" : ""}`}
                               onClick={() => toggleInboxTaskComplete(task)}
                             >
-                              <span className="task-workflow-icon task-workflow-icon-done" aria-hidden="true" />
+                              <span className="task-workflow-icon task-workflow-icon-done" aria-hidden="true">
+                                <svg className="task-workflow-done-tick" viewBox="0 0 16 16" role="img" aria-hidden="true">
+                                  <path
+                                    d="M3.5 8.2 6.5 11.2 12.5 4.8"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  />
+                                </svg>
+                              </span>
                               <span>{done ? "Снять завершение" : "Завершено"}</span>
                             </button>
                           </div>
@@ -4436,6 +4550,15 @@ function TasksPage({ token, onLogout }) {
                             <span className="inbox-due-cal" aria-hidden="true">📅</span>
                             {dueMeta}
                           </small>
+                        ) : null}
+                        {delegatedAssignees.length > 0 ? (
+                          <div className="task-access-row task-access-row-below-date">
+                            {delegatedAssignees.map((member) => (
+                              <span key={member.id} className="task-access-chip" title={`Поручено: ${member.full_name} (${member.email})`}>
+                                {getNameInitials(member.full_name)}
+                              </span>
+                            ))}
+                          </div>
                         ) : null}
                         {String(task.description || "").trim() ? <small className="inbox-desc">{task.description}</small> : null}
                         {!!(task.tags && task.tags.length) && (
@@ -4463,13 +4586,6 @@ function TasksPage({ token, onLogout }) {
                             </div>
                           </div>
                         ) : null}
-                        <div className="task-access-row">
-                          {getTaskAssignees(task.id).map((member) => (
-                            <span key={member.id} className="task-access-chip" title={`${member.full_name} (${member.email})`}>
-                              {getNameInitials(member.full_name)}
-                            </span>
-                          ))}
-                        </div>
                       </div>
                     </div>
                     <div className="inbox-item-actions inbox-item-actions-bar">
