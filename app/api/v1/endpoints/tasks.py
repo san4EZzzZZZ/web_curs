@@ -27,6 +27,7 @@ async def create_inbox_task(
     description: str = Form(default=""),
     color: str | None = Form(default=None),
     assignee_employee_id: int | None = Form(default=None),
+    project_id: int | None = Form(default=None),
     assignee_employee_ids: str = Form(default=""),
     tags: str = Form(default=""),
     files: list[UploadFile] = File(default=[]),
@@ -43,6 +44,7 @@ async def create_inbox_task(
         files=files,
         color=color,
         assignee_employee_id=assignee_employee_id,
+        project_id=project_id,
         assignee_employee_ids=assignee_ids_list,
         tags=tag_list,
     )

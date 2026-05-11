@@ -12,6 +12,7 @@ from app.models.task_assignee import TaskAssignee
 from app.models.task_file import TaskFile
 from app.models.task_tag import TaskTag, TaskTagLink
 from app.models.employee_department import EmployeeDepartment
+from app.models.project import Project
 from app.schemas.task import TaskCreate, TaskUpdate
 
 
@@ -96,13 +97,26 @@ class TaskService:
         for employee_id in normalized:
             self.session.add(TaskAssignee(task_id=task.id, employee_id=employee_id))
 
+    async def _ensure_project_allowed(self, *, user_id: int, project_id: int) -> None:
+        result = await self.session.execute(
+            select(Project.id).where(
+                Project.id == project_id,
+                Project.user_id == user_id,
+            )
+        )
+        if result.scalar_one_or_none() is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+
     async def create_task(self, payload: TaskCreate, user_id: int) -> Task:
         data = payload.model_dump()
         tags = data.pop("tags", [])
         assignee_employee_ids = data.pop("assignee_employee_ids", []) or []
         assignee_employee_id = data.get("assignee_employee_id")
+        project_id = data.get("project_id")
         if assignee_employee_id is not None:
             await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(assignee_employee_id))
+        if project_id is not None:
+            await self._ensure_project_allowed(user_id=user_id, project_id=int(project_id))
         if assignee_employee_ids and assignee_employee_id is None:
             data["assignee_employee_id"] = int(assignee_employee_ids[0])
         if data.get("due_date") is None and data.get("section") in (None, "", "tasks"):
@@ -162,6 +176,8 @@ class TaskService:
             assignee_employee_ids = updates.pop("assignee_employee_ids") or []
         if "assignee_employee_id" in updates and updates["assignee_employee_id"] is not None:
             await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(updates["assignee_employee_id"]))
+        if "project_id" in updates and updates["project_id"] is not None:
+            await self._ensure_project_allowed(user_id=user_id, project_id=int(updates["project_id"]))
         tags = None
         if "tags" in updates:
             tags = updates.pop("tags")
@@ -195,6 +211,7 @@ class TaskService:
         files: list,
         color: str | None = None,
         assignee_employee_id: int | None = None,
+        project_id: int | None = None,
         assignee_employee_ids: list[int] | None = None,
         tags: list[str] | None = None,
     ) -> Task:
@@ -230,6 +247,8 @@ class TaskService:
 
         if assignee_employee_id is not None:
             await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(assignee_employee_id))
+        if project_id is not None:
+            await self._ensure_project_allowed(user_id=user_id, project_id=int(project_id))
         normalized_ids = [int(v) for v in (assignee_employee_ids or [])]
         if normalized_ids and assignee_employee_id is None:
             assignee_employee_id = normalized_ids[0]
@@ -245,6 +264,7 @@ class TaskService:
             section="inbox",
             color=color.strip() if color else None,
             assignee_employee_id=assignee_employee_id,
+            project_id=project_id,
             attachments=file_models,
         )
         self.session.add(task)

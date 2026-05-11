@@ -15,6 +15,7 @@ class TaskBase(BaseModel):
     section: str = "tasks"
     color: str | None = None
     assignee_employee_id: int | None = None
+    project_id: int | None = None
     assignee_employee_ids: list[int] = []
     tags: list[str] = []
 
@@ -31,6 +32,7 @@ class TaskUpdate(BaseModel):
     due_date: datetime | None = None
     color: str | None = None
     assignee_employee_id: int | None = None
+    project_id: int | None = None
     assignee_employee_ids: list[int] | None = None
     tags: list[str] | None = None
 

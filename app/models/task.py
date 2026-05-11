@@ -42,10 +42,15 @@ class Task(Base):
         ForeignKey("employees.id", ondelete="SET NULL"),
         nullable=True,
     )
+    project_id: Mapped[int | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     owner: Mapped["User"] = relationship(back_populates="tasks")
     assignee: Mapped["Employee | None"] = relationship(lazy="selectin")
+    project: Mapped["Project | None"] = relationship(lazy="selectin")
     assignee_links: Mapped[list["TaskAssignee"]] = relationship(
         back_populates="task",
         cascade="all, delete-orphan",

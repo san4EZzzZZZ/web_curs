@@ -3257,6 +3257,43 @@ textarea {
   margin-top: 12px;
 }
 
+.project-picker {
+  width: min(320px, calc(100vw - 28px));
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  padding: 14px;
+  color: var(--ink);
+}
+
+.project-picker-list {
+  margin-top: 10px;
+  max-height: min(360px, 58vh);
+  overflow: auto;
+  display: grid;
+  gap: 8px;
+}
+
+.project-picker-item {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  text-align: left;
+  padding: 10px 12px;
+  cursor: pointer;
+  display: grid;
+}
+
+.project-picker-item:hover {
+  background: #f6efe3;
+}
+
+.project-picker-name {
+  font-weight: 800;
+}
+
 .date-picker-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
