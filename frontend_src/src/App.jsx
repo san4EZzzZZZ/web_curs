@@ -4428,21 +4428,6 @@ function TasksPage({ token, onLogout }) {
                   onChange={(e) => setModalDescription(e.target.value)}
                 />
 
-                <div className="task-modal-meta">
-                  <label className="task-modal-label task-modal-label-with-icon">
-                    <span className="task-modal-label-icon" aria-hidden="true">🏷</span>
-                    Метки (через запятую)
-                  </label>
-                  <input
-                    type="text"
-                    className="task-modal-title"
-                    placeholder="например: bug, urgent"
-                    value={modalTagsDraft}
-                    onChange={(e) => setModalTagsDraft(e.target.value)}
-                  />
-
-                </div>
-
                 <div className="task-modal-files">
                   <p className="task-modal-files-title">📎 Файлы</p>
                   <label className="task-modal-file-add">
