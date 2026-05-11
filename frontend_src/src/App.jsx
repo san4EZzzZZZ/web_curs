@@ -73,6 +73,21 @@ function toDateTimeLocalValue(date) {
   return `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
 }
 
+function formatMonthTitleRu(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  return d.toLocaleDateString("ru-RU", { month: "long", year: "numeric" }).replace(/^./, (c) => c.toUpperCase());
+}
+
+function parseTimeToMinutes(value) {
+  const match = String(value || "").match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
 function formatDueDate(value) {
   if (!value) return "Без дедлайна";
   const date = new Date(value);
@@ -1054,16 +1069,31 @@ function TasksPage({ token, onLogout }) {
   const [viewMode, setViewMode] = useState("list");
   const [dragTaskId, setDragTaskId] = useState(null);
   const [quickTitle, setQuickTitle] = useState("");
+  const [quickColor, setQuickColor] = useState("");
+  const [isQuickColorOpen, setIsQuickColorOpen] = useState(false);
+  const [quickDueDate, setQuickDueDate] = useState(null); // Date | null
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [modalTitle, setModalTitle] = useState("");
   const [modalDescription, setModalDescription] = useState("");
   const [modalFiles, setModalFiles] = useState([]);
-  const [modalMode, setModalMode] = useState("inbox"); // inbox | scheduled
-  const [modalStartAt, setModalStartAt] = useState("");
-  const [modalEndAt, setModalEndAt] = useState("");
+  const [modalDueDate, setModalDueDate] = useState(null); // Date | null
   const [modalColor, setModalColor] = useState("");
+  const [isModalColorOpen, setIsModalColorOpen] = useState(false);
   const [modalTagsDraft, setModalTagsDraft] = useState("");
   const [modalAssigneeEmployeeId, setModalAssigneeEmployeeId] = useState("");
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [datePickerTarget, setDatePickerTarget] = useState("quick"); // quick | modal
+  const [datePickerTab, setDatePickerTab] = useState("date"); // date | period
+  const [datePickerMonth, setDatePickerMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [datePickerDate, setDatePickerDate] = useState(() => startOfDay(new Date()));
+  const [datePickerRangeStart, setDatePickerRangeStart] = useState(() => startOfDay(new Date()));
+  const [datePickerRangeEnd, setDatePickerRangeEnd] = useState(() => startOfDay(new Date()));
+  const [datePickerIntervalEnabled, setDatePickerIntervalEnabled] = useState(false);
+  const [datePickerStartTime, setDatePickerStartTime] = useState("09:00");
+  const [datePickerEndTime, setDatePickerEndTime] = useState("10:00");
   const [timeRailWidth, setTimeRailWidth] = useState(300);
   const [isTimeRailOpen, setIsTimeRailOpen] = useState(true);
   const [isNavOpen, setIsNavOpen] = useState(false);
@@ -1539,6 +1569,61 @@ function TasksPage({ token, onLogout }) {
     setToast({ message });
   }
 
+  function openDatePicker(target) {
+    const baseDate = target === "modal"
+      ? (modalDueDate || (selectedDate ? startOfDay(selectedDate) : todayDate))
+      : (quickDueDate || (selectedDate ? startOfDay(selectedDate) : todayDate));
+
+    const normalized = startOfDay(baseDate);
+    setDatePickerTarget(target);
+    setDatePickerTab("date");
+    setDatePickerMonth(new Date(normalized.getFullYear(), normalized.getMonth(), 1));
+    setDatePickerDate(normalized);
+    setDatePickerRangeStart(normalized);
+    setDatePickerRangeEnd(normalized);
+    setDatePickerIntervalEnabled(false);
+    setDatePickerStartTime("09:00");
+    setDatePickerEndTime("10:00");
+    setShowDatePicker(true);
+  }
+
+  function applyDatePickerSelection() {
+    const base = datePickerTab === "period" ? datePickerRangeStart : datePickerDate;
+    const minutes = datePickerIntervalEnabled ? (parseTimeToMinutes(datePickerStartTime) ?? 0) : 0;
+    const chosen = new Date(base);
+    chosen.setMinutes(chosen.getMinutes() + minutes);
+
+    if (datePickerTarget === "modal") {
+      setModalDueDate(chosen);
+    } else {
+      setQuickDueDate(chosen);
+    }
+    setShowDatePicker(false);
+  }
+
+  function resetDatePickerSelection() {
+    if (datePickerTarget === "modal") {
+      setModalDueDate(null);
+    } else {
+      setQuickDueDate(null);
+    }
+    setShowDatePicker(false);
+  }
+
+  useEffect(() => {
+    if (!isQuickColorOpen && !isModalColorOpen) return undefined;
+
+    function onPointerDown(event) {
+      const target = event.target;
+      if (target?.closest && target.closest(".color-popover-wrap")) return;
+      setIsQuickColorOpen(false);
+      setIsModalColorOpen(false);
+    }
+
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [isQuickColorOpen, isModalColorOpen]);
+
   function normalizeTagsInput(value) {
     return String(value || "")
       .split(",")
@@ -1832,12 +1917,27 @@ function TasksPage({ token, onLogout }) {
     if (!title) return;
     try {
       if (taskView === "inbox") {
-        const formData = new FormData();
-        formData.append("title", title);
-        formData.append("description", "");
-        await authRequestForm("/tasks/inbox", token, formData, { method: "POST" });
+        if (quickDueDate) {
+          await authRequest("/tasks", token, {
+            method: "POST",
+            body: JSON.stringify({
+              title,
+              description: null,
+              status: "todo",
+              priority: "medium",
+              due_date: normalizeDueDate(quickDueDate),
+              color: quickColor.trim() || null,
+            }),
+          });
+        } else {
+          const formData = new FormData();
+          formData.append("title", title);
+          formData.append("description", "");
+          formData.append("color", quickColor.trim() || "");
+          await authRequestForm("/tasks/inbox", token, formData, { method: "POST" });
+        }
       } else {
-        const dueDate = taskView === "date" && selectedDate ? selectedDate : (taskView === "today" ? todayDate : null);
+        const dueDate = quickDueDate || (taskView === "date" && selectedDate ? selectedDate : (taskView === "today" ? todayDate : null));
         await authRequest("/tasks", token, {
           method: "POST",
           body: JSON.stringify({
@@ -1846,10 +1946,14 @@ function TasksPage({ token, onLogout }) {
             status: "todo",
             priority: "medium",
             due_date: dueDate ? normalizeDueDate(dueDate) : null,
+            color: quickColor.trim() || null,
           }),
         });
       }
       setQuickTitle("");
+      setQuickColor("");
+      setIsQuickColorOpen(false);
+      setQuickDueDate(null);
       await loadTasks();
     } catch (err) {
       setError(err.message);
@@ -1864,19 +1968,16 @@ function TasksPage({ token, onLogout }) {
       const tags = normalizeTagsInput(modalTagsDraft);
       const assigneeId = modalAssigneeEmployeeId ? Number(modalAssigneeEmployeeId) : null;
       const color = modalColor.trim() || null;
-      if (modalMode === "scheduled") {
-        const startIso = normalizeDueDate(modalStartAt);
-        const endIso = normalizeDueDate(modalEndAt);
-        const rangeLine = startIso && endIso ? `⏱ ${new Date(startIso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}–${new Date(endIso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}` : "";
+      if (modalDueDate) {
         const description = modalDescription.trim();
         await authRequest("/tasks", token, {
           method: "POST",
           body: JSON.stringify({
             title,
-            description: (rangeLine ? `${rangeLine}\n${description}` : description) || null,
+            description: description || null,
             status: "todo",
             priority: "medium",
-            due_date: startIso,
+            due_date: normalizeDueDate(modalDueDate),
             color,
             assignee_employee_id: assigneeId,
             tags,
@@ -1898,9 +1999,11 @@ function TasksPage({ token, onLogout }) {
       setModalColor("");
       setModalTagsDraft("");
       setModalAssigneeEmployeeId("");
+      setIsModalColorOpen(false);
+      setModalDueDate(null);
       setShowCreateModal(false);
       setCurrentSection("tasks");
-      setToast({ message: modalMode === "scheduled" ? "Задача добавлена в расписание" : "Задача добавлена во «Входящие»" });
+      setToast({ message: modalDueDate ? "Задача добавлена с датой" : "Задача добавлена во «Входящие»" });
       await loadTasks();
     } catch (err) {
       setError(err.message);
@@ -2017,12 +2120,14 @@ function TasksPage({ token, onLogout }) {
       const endAt = new Date(base);
       endAt.setMinutes(endAt.getMinutes() + endMinutes);
 
-      setModalMode("scheduled");
       setModalTitle("");
       setModalDescription("");
       setModalFiles([]);
-      setModalStartAt(toDateTimeLocalValue(startAt));
-      setModalEndAt(toDateTimeLocalValue(endAt));
+      setModalColor("");
+      setModalTagsDraft("");
+      setModalAssigneeEmployeeId("");
+      setIsModalColorOpen(false);
+      setModalDueDate(startOfDay(startAt));
       setScheduleSelection(null);
       setShowCreateModal(true);
     }
@@ -2254,12 +2359,11 @@ function TasksPage({ token, onLogout }) {
           className="rail-btn"
           aria-label="Добавить"
           onClick={() => {
-            setModalMode("inbox");
-            setModalStartAt("");
-            setModalEndAt("");
+            setModalDueDate(null);
             setModalColor("");
             setModalTagsDraft("");
             setModalAssigneeEmployeeId("");
+            setIsModalColorOpen(false);
             setModalTitle("");
             setModalDescription("");
             setModalFiles([]);
@@ -2808,21 +2912,12 @@ function TasksPage({ token, onLogout }) {
               </button>
               <button
                 type="button"
-                className="quick-action-btn quick-action-btn-active"
+                className={`quick-action-btn ${quickDueDate ? "quick-action-btn-active" : ""}`}
                 aria-label="Дата"
                 title="Дата"
-                onClick={() => {
-                  setModalMode("scheduled");
-                  const base = selectedDate ? startOfDay(selectedDate) : todayDate;
-                  const startAt = new Date(base);
-                  startAt.setHours(9, 0, 0, 0);
-                  const endAt = new Date(base);
-                  endAt.setHours(10, 0, 0, 0);
-                  setModalStartAt(toDateTimeLocalValue(startAt));
-                  setModalEndAt(toDateTimeLocalValue(endAt));
-                  setShowCreateModal(true);
-                }}
+                onClick={() => openDatePicker("quick")}
               >
+                {quickDueDate ? <span className="date-indicator" aria-hidden="true">{new Date(quickDueDate).getDate()}</span> : null}
                 <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <rect x="4" y="6.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
                   <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
@@ -2852,11 +2947,37 @@ function TasksPage({ token, onLogout }) {
                   <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" />
                 </svg>
               </button>
-              <button type="button" className="quick-action-btn" aria-label="Цвет" title="Цвет" onClick={() => notify("Цвета пока не реализованы")}>
+              <div className="color-popover-wrap">
+                <button
+                  type="button"
+                  className={`quick-action-btn ${quickColor ? "quick-action-btn-active" : ""}`}
+                  aria-label="Цвет"
+                  title="Цвет"
+                  onClick={() => setIsQuickColorOpen((v) => !v)}
+                >
+                  {quickColor ? <span className={`color-indicator-dot color-indicator-dot-sm task-color-${quickColor}`} aria-hidden="true" /> : null}
                 <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <path d="M12 4c3.5 4.1 5.2 6.8 5.2 9a5.2 5.2 0 1 1-10.4 0c0-2.2 1.7-4.9 5.2-9Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                 </svg>
-              </button>
+                </button>
+                {isQuickColorOpen && (
+                  <div className="color-popover" role="dialog" aria-label="Выбор цвета">
+                    {["", "red", "orange", "yellow", "green", "blue", "purple", "gray"].map((value) => (
+                      <button
+                        key={value || "none"}
+                        type="button"
+                        className={`task-color-swatch ${quickColor === value ? "task-color-swatch-active" : ""} ${value ? `task-color-${value}` : "task-color-none"}`}
+                        onClick={() => {
+                          setQuickColor(value);
+                          setIsQuickColorOpen(false);
+                        }}
+                        aria-label={value ? `Цвет ${value}` : "Без цвета"}
+                        title={value ? `Цвет: ${value}` : "Без цвета"}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
               <button type="submit" className="quick-action-btn" aria-label="Файлы" title="Файлы">
                 <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <path d="M8.5 12.5 14 7a3 3 0 1 1 4.2 4.2l-8 8a5 5 0 0 1-7.1-7.1l8-8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -3372,7 +3493,7 @@ function TasksPage({ token, onLogout }) {
         <div className="task-modal-overlay" onClick={() => setShowCreateModal(false)}>
           <section className="task-modal" onClick={(event) => event.stopPropagation()}>
             <header className="task-modal-head">
-              <p>{modalMode === "scheduled" ? "Запланировать задачу" : "Новая задача"}</p>
+              <p>Новая задача</p>
               <button type="button" className="task-modal-close" onClick={() => setShowCreateModal(false)}>
                 ✕
               </button>
@@ -3400,23 +3521,6 @@ function TasksPage({ token, onLogout }) {
                 />
 
                 <div className="task-modal-meta">
-                  <label className="task-modal-label task-modal-label-with-icon">
-                    <span className="task-modal-label-icon" aria-hidden="true">🎨</span>
-                    Цвет
-                  </label>
-                  <div className="task-color-row">
-                    {["", "red", "orange", "yellow", "green", "blue", "purple", "gray"].map((value) => (
-                      <button
-                        key={value || "none"}
-                        type="button"
-                        className={`task-color-swatch ${modalColor === value ? "task-color-swatch-active" : ""} ${value ? `task-color-${value}` : "task-color-none"}`}
-                        onClick={() => setModalColor(value)}
-                        aria-label={value ? `Цвет ${value}` : "Без цвета"}
-                        title={value ? `Цвет: ${value}` : "Без цвета"}
-                      />
-                    ))}
-                  </div>
-
                   <label className="task-modal-label task-modal-label-with-icon">
                     <span className="task-modal-label-icon" aria-hidden="true">🏷</span>
                     Метки (через запятую)
@@ -3449,49 +3553,25 @@ function TasksPage({ token, onLogout }) {
                   </select>
                 </div>
 
-                {modalMode === "scheduled" ? (
-                  <div className="task-modal-schedule">
-                    <label className="task-modal-label task-modal-label-with-icon">
-                      <span className="task-modal-label-icon" aria-hidden="true">🕒</span>
-                      Время
-                    </label>
-                    <div className="task-modal-schedule-grid">
-                      <input
-                        type="datetime-local"
-                        className="task-modal-datetime"
-                        value={modalStartAt}
-                        onChange={(e) => setModalStartAt(e.target.value)}
-                      />
-                      <input
-                        type="datetime-local"
-                        className="task-modal-datetime"
-                        value={modalEndAt}
-                        onChange={(e) => setModalEndAt(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="task-modal-files">
-                    <p className="task-modal-files-title">📎 Файлы</p>
-                    <label className="task-modal-file-add">
-                      ＋ Добавить файл
-                      <input type="file" multiple onChange={onModalFileChange} />
-                    </label>
-                    <p className="task-modal-files-hint">Не более 5 файлов, каждый до 10 МБ</p>
-                    {!!modalFiles.length && (
-                      <ul className="task-modal-file-list">
-                        {modalFiles.map((file, index) => (
-                          <li key={`${file.name}-${index}`}>{file.name}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
+                <div className="task-modal-files">
+                  <p className="task-modal-files-title">📎 Файлы</p>
+                  <label className="task-modal-file-add">
+                    ＋ Добавить файл
+                    <input type="file" multiple onChange={onModalFileChange} />
+                  </label>
+                  <p className="task-modal-files-hint">Не более 5 файлов, каждый до 10 МБ</p>
+                  {!!modalFiles.length && (
+                    <ul className="task-modal-file-list">
+                      {modalFiles.map((file, index) => (
+                        <li key={`${file.name}-${index}`}>{file.name}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </div>
 
               <aside className="task-modal-side">
-                {modalMode !== "scheduled" && (
-                  <>
+                <>
                     <button
                       type="button"
                       className="task-modal-side-btn quick-action-btn"
@@ -3516,16 +3596,10 @@ function TasksPage({ token, onLogout }) {
                       aria-label="Дата"
                       title="Дата"
                       onClick={() => {
-                        setModalMode("scheduled");
-                        const base = selectedDate ? startOfDay(selectedDate) : todayDate;
-                        const startAt = new Date(base);
-                        startAt.setHours(9, 0, 0, 0);
-                        const endAt = new Date(base);
-                        endAt.setHours(10, 0, 0, 0);
-                        setModalStartAt(toDateTimeLocalValue(startAt));
-                        setModalEndAt(toDateTimeLocalValue(endAt));
+                        openDatePicker("modal");
                       }}
                     >
+                      {modalDueDate ? <span className="date-indicator" aria-hidden="true">{new Date(modalDueDate).getDate()}</span> : null}
                       <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                         <rect x="4" y="6.5" width="16" height="13.5" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
                         <path d="M4 10h16" fill="none" stroke="currentColor" strokeWidth="2" />
@@ -3543,13 +3617,38 @@ function TasksPage({ token, onLogout }) {
                         <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" />
                       </svg>
                     </button>
-                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Цвет" title="Цвет" onClick={() => notify("Цвета пока не реализованы")}>
-                      <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
-                        <path d="M12 4c3.5 4.1 5.2 6.8 5.2 9a5.2 5.2 0 1 1-10.4 0c0-2.2 1.7-4.9 5.2-9Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-                      </svg>
-                    </button>
-                  </>
-                )}
+                    <div className="color-popover-wrap">
+                      <button
+                        type="button"
+                        className={`task-modal-side-btn quick-action-btn ${modalColor ? "quick-action-btn-active" : ""}`}
+                        aria-label="Цвет"
+                        title="Цвет"
+                        onClick={() => setIsModalColorOpen((v) => !v)}
+                      >
+                        {modalColor ? <span className={`color-indicator-dot task-color-${modalColor}`} aria-hidden="true" /> : null}
+                        <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                          <path d="M12 4c3.5 4.1 5.2 6.8 5.2 9a5.2 5.2 0 1 1-10.4 0c0-2.2 1.7-4.9 5.2-9Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                        </svg>
+                      </button>
+                      {isModalColorOpen && (
+                        <div className="color-popover" role="dialog" aria-label="Выбор цвета">
+                          {["", "red", "orange", "yellow", "green", "blue", "purple", "gray"].map((value) => (
+                            <button
+                              key={value || "none"}
+                              type="button"
+                              className={`task-color-swatch ${modalColor === value ? "task-color-swatch-active" : ""} ${value ? `task-color-${value}` : "task-color-none"}`}
+                              onClick={() => {
+                                setModalColor(value);
+                                setIsModalColorOpen(false);
+                              }}
+                              aria-label={value ? `Цвет ${value}` : "Без цвета"}
+                              title={value ? `Цвет: ${value}` : "Без цвета"}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                </>
 
                 <div className="task-modal-actions">
                   <button type="button" className="task-modal-btn task-modal-cancel" onClick={() => setShowCreateModal(false)}>
@@ -3559,7 +3658,7 @@ function TasksPage({ token, onLogout }) {
                     type="button"
                     className="task-modal-btn task-modal-submit"
                     onClick={createTaskFromModal}
-                    disabled={!modalTitle.trim() || (modalMode === "scheduled" && !normalizeDueDate(modalStartAt))}
+                    disabled={!modalTitle.trim()}
                   >
                     ✓
                   </button>
@@ -3605,6 +3704,184 @@ function TasksPage({ token, onLogout }) {
                 <button type="submit" className="btn btn-accent btn-continue">Добавить</button>
               </div>
             </form>
+          </section>
+        </div>
+      )}
+
+      {showDatePicker && (
+        <div className="task-modal-overlay" onClick={() => setShowDatePicker(false)}>
+          <section className="date-picker" onClick={(event) => event.stopPropagation()}>
+            <div className="date-picker-tabs">
+              <button
+                type="button"
+                className={`date-picker-tab ${datePickerTab === "date" ? "date-picker-tab-active" : ""}`}
+                onClick={() => setDatePickerTab("date")}
+              >
+                Дата
+              </button>
+              <button
+                type="button"
+                className={`date-picker-tab ${datePickerTab === "period" ? "date-picker-tab-active" : ""}`}
+                onClick={() => setDatePickerTab("period")}
+              >
+                Период
+              </button>
+            </div>
+
+            <div className="date-picker-shortcuts">
+              <button
+                type="button"
+                className="date-picker-shortcut"
+                onClick={() => {
+                  const d = startOfDay(new Date());
+                  setDatePickerMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+                  setDatePickerDate(d);
+                  setDatePickerRangeStart(d);
+                  setDatePickerRangeEnd(d);
+                }}
+              >
+                Сегодня
+              </button>
+              <button
+                type="button"
+                className="date-picker-shortcut"
+                onClick={() => {
+                  const d = startOfDay(new Date());
+                  d.setDate(d.getDate() + 1);
+                  setDatePickerMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+                  setDatePickerDate(d);
+                  setDatePickerRangeStart(d);
+                  setDatePickerRangeEnd(d);
+                }}
+              >
+                Завтра
+              </button>
+            </div>
+
+            <div className="date-picker-month">
+              <button
+                type="button"
+                className="date-picker-arrow"
+                aria-label="Предыдущий месяц"
+                onClick={() => setDatePickerMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))}
+              >
+                ‹
+              </button>
+              <p className="date-picker-title">{formatMonthTitleRu(datePickerMonth)}</p>
+              <button
+                type="button"
+                className="date-picker-arrow"
+                aria-label="Следующий месяц"
+                onClick={() => setDatePickerMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))}
+              >
+                ›
+              </button>
+            </div>
+
+            <div className="date-picker-weekdays">
+              {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((d) => (
+                <span key={d} className={`date-picker-weekday ${d === "Сб" || d === "Вс" ? "weekend" : ""}`}>{d}</span>
+              ))}
+            </div>
+
+            <div className="date-picker-grid">
+              {(() => {
+                const year = datePickerMonth.getFullYear();
+                const month = datePickerMonth.getMonth();
+                const first = new Date(year, month, 1);
+                const shift = (first.getDay() + 6) % 7;
+                const daysInMonth = new Date(year, month + 1, 0).getDate();
+                const prevMonthDays = new Date(year, month, 0).getDate();
+
+                const cells = [];
+                for (let i = 0; i < 42; i += 1) {
+                  let day;
+                  let inMonth = true;
+                  if (i < shift) {
+                    day = prevMonthDays - shift + i + 1;
+                    inMonth = false;
+                  } else {
+                    const currentDay = i - shift + 1;
+                    if (currentDay <= daysInMonth) {
+                      day = currentDay;
+                    } else {
+                      day = currentDay - daysInMonth;
+                      inMonth = false;
+                    }
+                  }
+                  const date = new Date(year, month + (inMonth ? 0 : (i < shift ? -1 : 1)), day);
+                  const normalized = startOfDay(date);
+                  const isSelected = datePickerTab === "period"
+                    ? (normalized >= startOfDay(datePickerRangeStart) && normalized <= startOfDay(datePickerRangeEnd))
+                    : isSameDay(normalized, datePickerDate);
+                  const isStart = datePickerTab === "period" && isSameDay(normalized, datePickerRangeStart);
+                  const isEnd = datePickerTab === "period" && isSameDay(normalized, datePickerRangeEnd);
+                  const isToday = isSameDay(normalized, startOfDay(new Date()));
+                  cells.push(
+                    <button
+                      key={`${normalized.toISOString()}-${i}`}
+                      type="button"
+                      className={`date-picker-day ${inMonth ? "" : "muted"} ${isSelected ? "selected" : ""} ${isStart ? "start" : ""} ${isEnd ? "end" : ""} ${isToday ? "today" : ""}`}
+                      onClick={() => {
+                        if (datePickerTab === "period") {
+                          const a = startOfDay(datePickerRangeStart);
+                          const b = startOfDay(datePickerRangeEnd);
+                          if (isSameDay(a, b)) {
+                            const start = normalized < a ? normalized : a;
+                            const end = normalized < a ? a : normalized;
+                            setDatePickerRangeStart(start);
+                            setDatePickerRangeEnd(end);
+                          } else {
+                            setDatePickerRangeStart(normalized);
+                            setDatePickerRangeEnd(normalized);
+                          }
+                          return;
+                        }
+                        setDatePickerDate(normalized);
+                      }}
+                    >
+                      {normalized.getDate()}
+                    </button>
+                  );
+                }
+                return cells;
+              })()}
+            </div>
+
+            <div className="date-picker-bottom">
+              <div className="date-picker-interval">
+                <p>Интервал</p>
+                <button
+                  type="button"
+                  className={`date-picker-switch ${datePickerIntervalEnabled ? "on" : ""}`}
+                  aria-label="Интервал"
+                  onClick={() => setDatePickerIntervalEnabled((v) => !v)}
+                >
+                  <span />
+                </button>
+              </div>
+              {datePickerIntervalEnabled && (
+                <div className="date-picker-times">
+                  <input
+                    type="time"
+                    value={datePickerStartTime}
+                    onChange={(e) => setDatePickerStartTime(e.target.value)}
+                  />
+                  <input
+                    type="time"
+                    value={datePickerEndTime}
+                    onChange={(e) => setDatePickerEndTime(e.target.value)}
+                  />
+                </div>
+              )}
+
+              <button type="button" className="date-picker-save" onClick={applyDatePickerSelection}>
+                Сохранить
+              </button>
+              <button type="button" className="date-picker-reset" onClick={resetDatePickerSelection}>
+                Сбросить
+              </button>
+            </div>
           </section>
         </div>
       )}
