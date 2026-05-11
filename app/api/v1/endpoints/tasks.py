@@ -1,9 +1,12 @@
-from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.db.database import get_db_session
 from app.models.user import User
+from app.models.task import TaskPriority, TaskStatus
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
 from app.services.task_service import TaskService
 
@@ -40,6 +43,58 @@ async def create_inbox_task(
     task = await service.create_inbox_task(
         title=title.strip(),
         description=description.strip() or None,
+        user_id=current_user.id,
+        files=files,
+        color=color,
+        assignee_employee_id=assignee_employee_id,
+        project_id=project_id,
+        assignee_employee_ids=assignee_ids_list,
+        tags=tag_list,
+    )
+    return TaskRead.model_validate(task)
+
+
+@router.post("/with-files", response_model=TaskRead, status_code=status.HTTP_201_CREATED)
+async def create_task_with_files(
+    title: str = Form(...),
+    description: str = Form(default=""),
+    status: str = Form(default="todo"),
+    priority: str = Form(default="medium"),
+    due_date: str | None = Form(default=None),
+    section: str = Form(default="tasks"),
+    color: str | None = Form(default=None),
+    assignee_employee_id: int | None = Form(default=None),
+    project_id: int | None = Form(default=None),
+    assignee_employee_ids: str = Form(default=""),
+    tags: str = Form(default=""),
+    files: list[UploadFile] = File(default=[]),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+) -> TaskRead:
+    try:
+        status_enum = TaskStatus(str(status or "todo"))
+        priority_enum = TaskPriority(str(priority or "medium"))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid task status or priority") from exc
+
+    parsed_due_date = None
+    if due_date:
+        normalized = str(due_date).strip().replace("Z", "+00:00")
+        try:
+            parsed_due_date = datetime.fromisoformat(normalized)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid due_date") from exc
+
+    service = TaskService(session)
+    tag_list = [item.strip() for item in (tags or "").split(",") if item.strip()]
+    assignee_ids_list = [int(item.strip()) for item in (assignee_employee_ids or "").split(",") if item.strip()]
+    task = await service.create_task_with_files(
+        title=title.strip(),
+        description=description.strip() or None,
+        status_value=status_enum.value,
+        priority_value=priority_enum.value,
+        due_date=parsed_due_date,
+        section=section.strip() or "tasks",
         user_id=current_user.id,
         files=files,
         color=color,

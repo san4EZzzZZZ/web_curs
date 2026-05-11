@@ -3235,6 +3235,29 @@ textarea {
   font-size: 0.86rem;
 }
 
+.task-modal-file-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.task-file-remove {
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f1e9dc;
+  color: #6e6659;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0;
+}
+
+.task-file-remove:hover {
+  background: #e8dfcf;
+}
+
 .task-modal-side {
   background: #f3ecdf;
   padding: 16px 0 14px;

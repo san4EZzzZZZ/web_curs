@@ -1,5 +1,6 @@
 import gzip
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import HTTPException, status
@@ -262,6 +263,91 @@ class TaskService:
             user_id=user_id,
             is_favorite=True,
             section="inbox",
+            color=color.strip() if color else None,
+            assignee_employee_id=assignee_employee_id,
+            project_id=project_id,
+            attachments=file_models,
+        )
+        self.session.add(task)
+        await self.session.flush()
+        await self._set_task_assignees(task=task, user_id=user_id, employee_ids=normalized_ids)
+        await self._set_task_tags(task=task, user_id=user_id, tags=tags or [])
+        await self.session.commit()
+        return await self.get_task(task_id=task.id, user_id=user_id)
+
+    async def _store_files(self, files: list) -> list[TaskFile]:
+        if len(files) > self.MAX_FILES_PER_TASK:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Можно прикрепить не более {self.MAX_FILES_PER_TASK} файлов",
+            )
+
+        self.STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+        file_models: list[TaskFile] = []
+        for file in files:
+            content = await file.read()
+            if len(content) > self.MAX_FILE_SIZE_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Файл {file.filename} превышает 10 МБ",
+                )
+            stored_name = f"{uuid.uuid4().hex}.gz"
+            file_path = self.STORAGE_DIR / stored_name
+            compressed = gzip.compress(content, compresslevel=9)
+            file_path.write_bytes(compressed)
+            file_models.append(
+                TaskFile(
+                    original_name=file.filename or "file",
+                    stored_name=stored_name,
+                    content_type=file.content_type or "application/octet-stream",
+                    size_bytes=len(content),
+                )
+            )
+        return file_models
+
+    async def create_task_with_files(
+        self,
+        *,
+        title: str,
+        description: str | None,
+        status_value: str,
+        priority_value: str,
+        due_date: datetime | None,
+        user_id: int,
+        files: list,
+        color: str | None = None,
+        assignee_employee_id: int | None = None,
+        project_id: int | None = None,
+        assignee_employee_ids: list[int] | None = None,
+        tags: list[str] | None = None,
+        section: str | None = None,
+    ) -> Task:
+        file_models = await self._store_files(files)
+        if assignee_employee_id is not None:
+            await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(assignee_employee_id))
+        if project_id is not None:
+            await self._ensure_project_allowed(user_id=user_id, project_id=int(project_id))
+        normalized_ids = [int(v) for v in (assignee_employee_ids or [])]
+        if normalized_ids and assignee_employee_id is None:
+            assignee_employee_id = normalized_ids[0]
+
+        effective_section = (section or "").strip() or "tasks"
+        is_favorite = False
+        if due_date is None and effective_section in (None, "", "tasks"):
+            effective_section = "inbox"
+            is_favorite = True
+        if due_date is not None and effective_section == "inbox":
+            effective_section = "tasks"
+
+        task = Task(
+            title=title,
+            description=description,
+            status=status_value,
+            priority=priority_value,
+            due_date=due_date,
+            user_id=user_id,
+            is_favorite=is_favorite,
+            section=effective_section,
             color=color.strip() if color else None,
             assignee_employee_id=assignee_employee_id,
             project_id=project_id,

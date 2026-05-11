@@ -1105,6 +1105,7 @@ function TasksPage({ token, onLogout }) {
   const [modalTitle, setModalTitle] = useState("");
   const [modalDescription, setModalDescription] = useState("");
   const [modalFiles, setModalFiles] = useState([]);
+  const [modalExistingAttachments, setModalExistingAttachments] = useState([]);
   const [modalDueDate, setModalDueDate] = useState(null); // Date | null
   const [modalDateSelection, setModalDateSelection] = useState(null); // { type, date, rangeStart, rangeEnd, startTime, endTime } | null
   const [modalColor, setModalColor] = useState("");
@@ -2005,6 +2006,11 @@ function TasksPage({ token, onLogout }) {
   }
 
   function onModalFileChange(event) {
+    if (editingTaskId) {
+      setError("Добавление новых файлов доступно при создании задачи");
+      event.target.value = "";
+      return;
+    }
     const selected = Array.from(event.target.files || []);
     if (!selected.length) return;
     const next = [...modalFiles, ...selected];
@@ -2019,6 +2025,11 @@ function TasksPage({ token, onLogout }) {
     }
     setModalFiles(next);
     setError("");
+    event.target.value = "";
+  }
+
+  function removeModalFile(indexToRemove) {
+    setModalFiles((prev) => prev.filter((_, idx) => idx !== indexToRemove));
   }
 
   function getTaskAssignees(taskId) {
@@ -2364,6 +2375,21 @@ function TasksPage({ token, onLogout }) {
           body: JSON.stringify(payload),
         });
         setToast({ message: "Задача обновлена" });
+      } else if (modalFiles.length) {
+        const formData = new FormData();
+        formData.append("title", title);
+        formData.append("description", description || "");
+        formData.append("status", "todo");
+        formData.append("priority", "medium");
+        formData.append("due_date", payload.due_date || "");
+        formData.append("section", payload.due_date ? "tasks" : "inbox");
+        formData.append("color", color || "");
+        formData.append("assignee_employee_id", assigneeId ? String(assigneeId) : "");
+        formData.append("assignee_employee_ids", assigneeIds.join(","));
+        formData.append("project_id", projectId ? String(projectId) : "");
+        formData.append("tags", tags.join(","));
+        modalFiles.forEach((file) => formData.append("files", file));
+        await authRequestForm("/tasks/with-files", token, formData, { method: "POST" });
       } else if (modalDueDate) {
         await authRequest("/tasks", token, {
           method: "POST",
@@ -2384,6 +2410,7 @@ function TasksPage({ token, onLogout }) {
       setModalTitle("");
       setModalDescription("");
       setModalFiles([]);
+      setModalExistingAttachments([]);
       setModalColor("");
       setModalTagsDraft("");
       setModalAssigneeEmployeeIds([]);
@@ -2394,7 +2421,8 @@ function TasksPage({ token, onLogout }) {
       setShowCreateModal(false);
       setCurrentSection("tasks");
       if (!editingTaskId) {
-        setToast({ message: modalDueDate ? "Задача добавлена с датой" : "Задача добавлена во «Входящие»" });
+        const hasFiles = modalFiles.length > 0;
+        setToast({ message: hasFiles ? "Задача с файлами добавлена" : (modalDueDate ? "Задача добавлена с датой" : "Задача добавлена во «Входящие»") });
       }
       await loadTasks();
     } catch (err) {
@@ -2433,6 +2461,7 @@ function TasksPage({ token, onLogout }) {
     setModalTitle(String(task.title || ""));
     setModalDescription(String(task.description || ""));
     setModalFiles([]);
+    setModalExistingAttachments(Array.isArray(task.attachments) ? task.attachments : []);
     setModalColor(String(task.color || ""));
     setModalTagsDraft(Array.isArray(task.tags) ? task.tags.join(", ") : "");
     setModalAssigneeEmployeeIds(Array.isArray(task.assignee_employee_ids) ? task.assignee_employee_ids.map(String) : []);
@@ -2533,6 +2562,7 @@ function TasksPage({ token, onLogout }) {
       setModalTitle("");
       setModalDescription("");
       setModalFiles([]);
+      setModalExistingAttachments([]);
       setModalColor("");
       setModalTagsDraft("");
       setModalAssigneeEmployeeIds([]);
@@ -2978,6 +3008,7 @@ function TasksPage({ token, onLogout }) {
             setModalTitle("");
             setModalDescription("");
             setModalFiles([]);
+            setModalExistingAttachments([]);
             setEditingTaskId(null);
             setShowCreateModal(true);
           }}
@@ -3842,6 +3873,11 @@ function TasksPage({ token, onLogout }) {
                       )}
                       <small>{task.description || " "}</small>
                       {task.due_date ? <small className="inbox-due">{formatDueDate(task.due_date)}</small> : null}
+                      {Array.isArray(task.attachments) && task.attachments.length ? (
+                        <small className="inbox-due">
+                          Файлы: {task.attachments.map((file) => file.original_name).join(", ")}
+                        </small>
+                      ) : null}
                       {Array.isArray(task.assignee_employee_ids) && task.assignee_employee_ids.length ? (
                         <small className="inbox-due">
                           Исполнители: {task.assignee_employee_ids
@@ -4435,10 +4471,22 @@ function TasksPage({ token, onLogout }) {
                     <input type="file" multiple onChange={onModalFileChange} />
                   </label>
                   <p className="task-modal-files-hint">Не более 5 файлов, каждый до 10 МБ</p>
+                  {!!modalExistingAttachments.length && (
+                    <ul className="task-modal-file-list">
+                      {modalExistingAttachments.map((file) => (
+                        <li key={`existing-${file.id}`}>
+                          <span>{file.original_name}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {!!modalFiles.length && (
                     <ul className="task-modal-file-list">
                       {modalFiles.map((file, index) => (
-                        <li key={`${file.name}-${index}`}>{file.name}</li>
+                        <li key={`${file.name}-${index}`}>
+                          <span>{file.name}</span>
+                          <button type="button" className="task-file-remove" onClick={() => removeModalFile(index)}>×</button>
+                        </li>
                       ))}
                     </ul>
                   )}
