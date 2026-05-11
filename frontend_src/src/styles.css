@@ -1505,6 +1505,11 @@ textarea {
   transition: transform 120ms ease, background-color 120ms ease, border-color 120ms ease;
 }
 
+.date-btn {
+  position: relative;
+  overflow: visible;
+}
+
 .quick-action-btn:hover {
   transform: translateY(-1px);
   background: #e8e1d4;
@@ -1519,6 +1524,16 @@ textarea {
   background: #eee8dc;
   border-color: var(--line);
   color: var(--muted);
+}
+
+.quick-action-btn-date-active {
+  background: rgba(255, 111, 60, 0.14);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.quick-action-btn-date-active .quick-action-svg {
+  color: var(--accent);
 }
 
 .quick-action-icon {
@@ -2688,15 +2703,9 @@ textarea {
   border-radius: 10px;
 }
 
-.date-picker-overlay {
+.date-picker-popover {
   position: fixed;
-  inset: 0;
-  background: rgba(24, 21, 17, 0.18);
-  backdrop-filter: blur(2px);
-  display: grid;
-  place-items: start end;
-  padding: 84px 22px 22px;
-  z-index: 60;
+  z-index: 70;
 }
 
 .task-modal-select {
@@ -2764,27 +2773,39 @@ textarea {
 
 .date-clear {
   position: absolute;
-  top: -6px;
-  right: -6px;
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
+  top: -5px;
+  right: -5px;
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px;
+  min-height: 16px;
+  aspect-ratio: 1 / 1;
+  border-radius: 50% !important;
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--muted);
   display: grid;
   place-items: center;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 900;
   line-height: 1;
+  padding: 0;
   opacity: 0;
   transform: scale(0.95);
-  transition: opacity 140ms ease, transform 140ms ease;
+  transition: opacity 140ms ease, transform 140ms ease, background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .quick-action-btn:hover .date-clear,
 .quick-action-btn:focus-visible .date-clear {
   opacity: 1;
   transform: scale(1);
+}
+
+.date-clear:hover {
+  background: #eee8dc;
+  border-color: #cbbca5;
+  color: #3b352d;
 }
 
 .color-popover {
@@ -2979,17 +3000,17 @@ textarea {
 .date-picker {
   width: min(360px, calc(100vw - 28px));
   border-radius: 18px;
-  background: linear-gradient(180deg, #2c2f34 0%, #25272b 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.45);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
   padding: 14px;
-  color: #f3f3f3;
+  color: var(--ink);
 }
 
 .date-picker-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  background: rgba(0, 0, 0, 0.35);
+  background: #eee8dc;
   border-radius: 14px;
   padding: 4px;
 }
@@ -2997,7 +3018,7 @@ textarea {
 .date-picker-tab {
   border: 0;
   background: transparent;
-  color: rgba(255, 255, 255, 0.75);
+  color: var(--muted);
   padding: 10px 10px;
   border-radius: 12px;
   font-weight: 900;
@@ -3005,8 +3026,8 @@ textarea {
 }
 
 .date-picker-tab-active {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  background: #fff;
+  color: var(--ink);
 }
 
 .date-picker-shortcuts {
@@ -3019,15 +3040,15 @@ textarea {
 .date-picker-shortcut {
   border: 0;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.35);
-  color: rgba(255, 255, 255, 0.86);
+  background: #eee8dc;
+  color: var(--ink);
   padding: 10px 12px;
   font-weight: 900;
   cursor: pointer;
 }
 
 .date-picker-shortcut:hover {
-  background: rgba(0, 0, 0, 0.45);
+  background: #e8e1d4;
 }
 
 .date-picker-month {
@@ -3044,20 +3065,20 @@ textarea {
   border-radius: 10px;
   border: 0;
   background: transparent;
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--muted);
   font-size: 1.4rem;
   cursor: pointer;
 }
 
 .date-picker-arrow:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: #eee8dc;
 }
 
 .date-picker-title {
   margin: 0;
   text-align: center;
   font-weight: 900;
-  color: #fff;
+  color: var(--ink);
 }
 
 .date-picker-weekdays {
@@ -3070,7 +3091,7 @@ textarea {
 
 .date-picker-weekday {
   text-align: center;
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--muted);
   font-weight: 800;
   font-size: 0.85rem;
 }
@@ -3091,8 +3112,8 @@ textarea {
   height: 36px;
   border-radius: 10px;
   border: 0;
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.9);
+  background: #fff;
+  color: var(--ink);
   font-weight: 900;
   cursor: pointer;
 }
@@ -3102,16 +3123,16 @@ textarea {
 }
 
 .date-picker-day:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: #f6efe3;
 }
 
 .date-picker-day.selected {
-  background: rgba(255, 111, 60, 0.22);
-  box-shadow: inset 0 0 0 2px rgba(255, 111, 60, 0.55);
+  background: rgba(255, 111, 60, 0.14);
+  box-shadow: inset 0 0 0 2px rgba(255, 111, 60, 0.45);
 }
 
 .date-picker-day.today {
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 2px rgba(16, 87, 255, 0.18);
 }
 
 .date-picker-bottom {
@@ -3130,7 +3151,7 @@ textarea {
 .date-picker-interval p {
   margin: 0;
   font-weight: 900;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--ink);
 }
 
 .date-picker-switch {
@@ -3138,7 +3159,7 @@ textarea {
   height: 30px;
   border-radius: 999px;
   border: 0;
-  background: rgba(255, 255, 255, 0.14);
+  background: #eee8dc;
   position: relative;
   cursor: pointer;
 }
@@ -3170,9 +3191,9 @@ textarea {
 
 .date-picker-times input {
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(0, 0, 0, 0.25);
-  color: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
   padding: 10px 12px;
   font-weight: 900;
 }
@@ -3194,7 +3215,7 @@ textarea {
 .date-picker-reset {
   border: 0;
   background: transparent;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--muted);
   font-weight: 900;
   cursor: pointer;
   padding: 10px 0 4px;

@@ -1111,6 +1111,7 @@ function TasksPage({ token, onLogout }) {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [datePickerTarget, setDatePickerTarget] = useState("quick"); // quick | modal
   const [datePickerTab, setDatePickerTab] = useState("date"); // date | period
+  const [datePickerAnchor, setDatePickerAnchor] = useState(null); // { top: number, left: number } | null
   const [datePickerMonth, setDatePickerMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -1631,6 +1632,20 @@ function TasksPage({ token, onLogout }) {
     setShowDatePicker(true);
   }
 
+  function openDatePickerFromEvent(target, event) {
+    const rect = event?.currentTarget?.getBoundingClientRect?.();
+    if (rect) {
+      const pickerWidth = 360;
+      const gap = 10;
+      const left = Math.max(12, rect.left - pickerWidth - gap);
+      const top = Math.max(12, rect.top);
+      setDatePickerAnchor({ left, top });
+    } else {
+      setDatePickerAnchor({ left: 12, top: 80 });
+    }
+    openDatePicker(target);
+  }
+
   function applyDatePickerSelection() {
     const base = datePickerTab === "period" ? datePickerRangeStart : datePickerDate;
     const minutes = datePickerIntervalEnabled ? (parseTimeToMinutes(datePickerStartTime) ?? 0) : 0;
@@ -1654,6 +1669,7 @@ function TasksPage({ token, onLogout }) {
       setQuickDateSelection(selection);
       setQuickDateAutoDisabled(false);
     }
+    setDatePickerAnchor(null);
     setShowDatePicker(false);
   }
 
@@ -1666,6 +1682,7 @@ function TasksPage({ token, onLogout }) {
       setQuickDateSelection(null);
       setQuickDateAutoDisabled(true);
     }
+    setDatePickerAnchor(null);
     setShowDatePicker(false);
   }
 
@@ -1682,6 +1699,20 @@ function TasksPage({ token, onLogout }) {
     window.addEventListener("mousedown", onPointerDown);
     return () => window.removeEventListener("mousedown", onPointerDown);
   }, [isQuickColorOpen, isModalColorOpen]);
+
+  useEffect(() => {
+    if (!showDatePicker) return undefined;
+
+    function onPointerDown(event) {
+      const target = event.target;
+      if (target?.closest && target.closest(".date-picker")) return;
+      setShowDatePicker(false);
+      setDatePickerAnchor(null);
+    }
+
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [showDatePicker]);
 
   function normalizeTagsInput(value) {
     return String(value || "")
@@ -2997,12 +3028,11 @@ function TasksPage({ token, onLogout }) {
               </button>
               <button
                 type="button"
-                className={`quick-action-btn ${quickDueDate ? "quick-action-btn-active" : ""}`}
+                className={`quick-action-btn date-btn ${quickDueDate ? "quick-action-btn-date-active" : ""}`}
                 aria-label="Дата"
                 title="Дата"
-                onClick={() => openDatePicker("quick")}
+                onClick={(e) => openDatePickerFromEvent("quick", e)}
               >
-                {quickDueDate ? <span className="date-indicator" aria-hidden="true">{new Date(quickDueDate).getDate()}</span> : null}
                 {quickDueDate ? (
                   <span
                     role="button"
@@ -3702,12 +3732,10 @@ function TasksPage({ token, onLogout }) {
                     </button>
                     <button
                       type="button"
-                      className="task-modal-side-btn quick-action-btn quick-action-btn-active"
+                      className="task-modal-side-btn quick-action-btn quick-action-btn-active date-btn"
                       aria-label="Дата"
                       title="Дата"
-                      onClick={() => {
-                        openDatePicker("modal");
-                      }}
+                      onClick={(e) => openDatePickerFromEvent("modal", e)}
                     >
                       {modalDueDate ? <span className="date-indicator" aria-hidden="true">{new Date(modalDueDate).getDate()}</span> : null}
                       {modalDueDate ? (
@@ -3842,8 +3870,11 @@ function TasksPage({ token, onLogout }) {
       )}
 
       {showDatePicker && (
-        <div className="date-picker-overlay" onClick={() => setShowDatePicker(false)}>
-          <section className="date-picker" onClick={(event) => event.stopPropagation()}>
+        <div
+          className="date-picker-popover"
+          style={datePickerAnchor ? { top: `${datePickerAnchor.top}px`, left: `${datePickerAnchor.left}px` } : undefined}
+        >
+          <section className="date-picker">
             <div className="date-picker-tabs">
               <button
                 type="button"
@@ -3855,7 +3886,10 @@ function TasksPage({ token, onLogout }) {
               <button
                 type="button"
                 className={`date-picker-tab ${datePickerTab === "period" ? "date-picker-tab-active" : ""}`}
-                onClick={() => setDatePickerTab("period")}
+                onClick={() => {
+                  setDatePickerTab("period");
+                  setDatePickerIntervalEnabled(false);
+                }}
               >
                 Период
               </button>
@@ -3956,6 +3990,9 @@ function TasksPage({ token, onLogout }) {
                       type="button"
                       className={`date-picker-day ${inMonth ? "" : "muted"} ${isSelected ? "selected" : ""} ${isStart ? "start" : ""} ${isEnd ? "end" : ""} ${isToday ? "today" : ""}`}
                       onClick={() => {
+                        if (!inMonth) {
+                          setDatePickerMonth(new Date(normalized.getFullYear(), normalized.getMonth(), 1));
+                        }
                         if (datePickerTab === "period") {
                           const a = startOfDay(datePickerRangeStart);
                           const b = startOfDay(datePickerRangeEnd);
@@ -3982,30 +4019,34 @@ function TasksPage({ token, onLogout }) {
             </div>
 
             <div className="date-picker-bottom">
-              <div className="date-picker-interval">
-                <p>Интервал</p>
-                <button
-                  type="button"
-                  className={`date-picker-switch ${datePickerIntervalEnabled ? "on" : ""}`}
-                  aria-label="Интервал"
-                  onClick={() => setDatePickerIntervalEnabled((v) => !v)}
-                >
-                  <span />
-                </button>
-              </div>
-              {datePickerIntervalEnabled && (
-                <div className="date-picker-times">
-                  <input
-                    type="time"
-                    value={datePickerStartTime}
-                    onChange={(e) => setDatePickerStartTime(e.target.value)}
-                  />
-                  <input
-                    type="time"
-                    value={datePickerEndTime}
-                    onChange={(e) => setDatePickerEndTime(e.target.value)}
-                  />
-                </div>
+              {datePickerTab !== "period" && (
+                <>
+                  <div className="date-picker-interval">
+                    <p>Интервал</p>
+                    <button
+                      type="button"
+                      className={`date-picker-switch ${datePickerIntervalEnabled ? "on" : ""}`}
+                      aria-label="Интервал"
+                      onClick={() => setDatePickerIntervalEnabled((v) => !v)}
+                    >
+                      <span />
+                    </button>
+                  </div>
+                  {datePickerIntervalEnabled && (
+                    <div className="date-picker-times">
+                      <input
+                        type="time"
+                        value={datePickerStartTime}
+                        onChange={(e) => setDatePickerStartTime(e.target.value)}
+                      />
+                      <input
+                        type="time"
+                        value={datePickerEndTime}
+                        onChange={(e) => setDatePickerEndTime(e.target.value)}
+                      />
+                    </div>
+                  )}
+                </>
               )}
 
               <button type="button" className="date-picker-save" onClick={applyDatePickerSelection}>
