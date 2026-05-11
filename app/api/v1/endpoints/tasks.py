@@ -1,6 +1,8 @@
 from datetime import datetime
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -128,6 +130,36 @@ async def reorder_tasks(
 ) -> None:
     service = TaskService(session)
     await service.reorder_tasks(user_id=current_user.id, ordered_ids=payload.task_ids)
+
+
+@router.get("/{task_id}/files/{file_id}")
+async def get_task_attachment(
+    task_id: int,
+    file_id: int,
+    download: bool = Query(False, description="Скачать как вложение (Content-Disposition: attachment)"),
+    session: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    service = TaskService(session)
+    data, media_type, filename = await service.read_task_attachment(
+        task_id=task_id,
+        file_id=file_id,
+        user_id=current_user.id,
+    )
+    safe_ascii = "".join((c if 32 <= ord(c) < 127 and c not in {'"', "\\"} else "_") for c in (filename or "file"))[:200] or "file"
+    quoted = quote(filename or "file", safe="")
+    previewable = (
+        media_type.startswith("image/")
+        or media_type == "application/pdf"
+        or media_type.startswith("text/")
+    )
+    disposition = "attachment" if download or not previewable else "inline"
+    content_disposition = f'{disposition}; filename="{safe_ascii}"; filename*=UTF-8\'\'{quoted}'
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={"Content-Disposition": content_disposition},
+    )
 
 
 @router.get("/{task_id}", response_model=TaskRead)

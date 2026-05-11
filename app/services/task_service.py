@@ -269,6 +269,35 @@ class TaskService:
             found[tid].sort_order = (idx + 1) * 10
         await self.session.commit()
 
+    async def read_task_attachment(
+        self,
+        *,
+        task_id: int,
+        file_id: int,
+        user_id: int,
+    ) -> tuple[bytes, str, str]:
+        task = await self.get_task(task_id=task_id, user_id=user_id)
+        chosen: TaskFile | None = None
+        for att in task.attachments or []:
+            if int(att.id) == int(file_id):
+                chosen = att
+                break
+        if chosen is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Файл не найден")
+        path = self.STORAGE_DIR / chosen.stored_name
+        if not path.is_file():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Файл отсутствует на диске")
+        raw = path.read_bytes()
+        try:
+            data = gzip.decompress(raw)
+        except OSError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Не удалось прочитать файл",
+            ) from exc
+        media_type = (chosen.content_type or "").strip() or "application/octet-stream"
+        return data, media_type, chosen.original_name
+
     async def create_inbox_task(
         self,
         *,

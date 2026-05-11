@@ -113,6 +113,14 @@ function normalizeTimeString(value, fallback) {
   return `${pad2(hours)}:${pad2(minutes)}`;
 }
 
+function formatFileSize(bytesValue) {
+  const n = Number(bytesValue);
+  if (!Number.isFinite(n) || n < 0) return "";
+  if (n < 1024) return `${n} Б`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} КБ`;
+  return `${(n / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
 function formatDueDate(value) {
   if (!value) return "Без дедлайна";
   const date = new Date(value);
@@ -1117,6 +1125,8 @@ function TasksPage({ token, onLogout }) {
   const [dragTaskId, setDragTaskId] = useState(null);
   const [quickTitle, setQuickTitle] = useState("");
   const [quickColor, setQuickColor] = useState("");
+  const [isQuickFilesPopoverOpen, setIsQuickFilesPopoverOpen] = useState(false);
+  const [quickFiles, setQuickFiles] = useState([]);
   const [isQuickColorOpen, setIsQuickColorOpen] = useState(false);
   const [quickDueDate, setQuickDueDate] = useState(null); // Date | null
   const [quickDateSelection, setQuickDateSelection] = useState(null); // { type, date, rangeStart, rangeEnd, startTime, endTime } | null
@@ -1214,6 +1224,7 @@ function TasksPage({ token, onLogout }) {
   const [selectedDate, setSelectedDate] = useState(() => startOfDay(new Date()));
   const resizeStartXRef = useRef(0);
   const resizeStartWidthRef = useRef(300);
+  const quickFileInputRef = useRef(null);
   const [isResizingTimeRail, setIsResizingTimeRail] = useState(false);
   const [nowLineTop, setNowLineTop] = useState(0);
   const timeRailRef = useRef(null);
@@ -1786,6 +1797,68 @@ function TasksPage({ token, onLogout }) {
     setShowDatePicker(true);
   }
 
+  async function fetchTaskFileBlob(taskId, fileId, download) {
+    const q = download ? "?download=1" : "";
+    const response = await fetch(`/tasks/${taskId}/files/${fileId}${q}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      throw new Error(formatApiError(errData.detail) || "Не удалось загрузить файл");
+    }
+    const contentType = response.headers.get("Content-Type") || "";
+    const blob = await response.blob();
+    return { blob, contentType };
+  }
+
+  function guessPreviewableByName(fileName) {
+    return /\.(png|jpe?g|gif|webp|svg|bmp|pdf|txt|csv|json|md|html?)$/i.test(String(fileName || ""));
+  }
+
+  async function openTaskAttachment(taskId, fileId, fileName) {
+    try {
+      const { blob, contentType } = await fetchTaskFileBlob(taskId, fileId, false);
+      const url = URL.createObjectURL(blob);
+      const openInTab =
+        contentType.includes("image/")
+        || contentType.includes("pdf")
+        || contentType.includes("text/")
+        || guessPreviewableByName(fileName);
+      if (openInTab) {
+        window.open(url, "_blank", "noopener,noreferrer");
+        window.setTimeout(() => URL.revokeObjectURL(url), 180_000);
+      } else {
+        const link = document.createElement("a");
+        link.href = url;
+        link.setAttribute("download", fileName || `file-${fileId}`);
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+      }
+    } catch (err) {
+      notify(err.message);
+    }
+  }
+
+  async function downloadTaskAttachment(taskId, fileId, fileName) {
+    try {
+      const { blob } = await fetchTaskFileBlob(taskId, fileId, true);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", fileName || `file-${fileId}`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      notify(err.message);
+    }
+  }
+
   function openDatePickerFromEvent(target, event) {
     const rect = event?.currentTarget?.getBoundingClientRect?.();
     if (rect) {
@@ -2036,18 +2109,25 @@ function TasksPage({ token, onLogout }) {
   }, [isQuickColorOpen, isModalColorOpen]);
 
   useEffect(() => {
-    if (!showDatePicker) return undefined;
+    if (!showDatePicker && !isQuickFilesPopoverOpen) return undefined;
 
     function onPointerDown(event) {
       const target = event.target;
-      if (target?.closest && target.closest(".date-picker")) return;
+      if (target?.closest && (target.closest(".date-picker") || target.closest(".quick-files-popover-wrap"))) return;
       setShowDatePicker(false);
       setDatePickerAnchor(null);
+      setIsQuickFilesPopoverOpen(false);
     }
 
     window.addEventListener("mousedown", onPointerDown);
     return () => window.removeEventListener("mousedown", onPointerDown);
   }, [showDatePicker]);
+
+  useEffect(() => {
+    if (quickFiles.length === 0) {
+      setIsQuickFilesPopoverOpen(false);
+    }
+  }, [quickFiles]);
 
   useEffect(() => {
     if (!showEmployeePicker) return undefined;
@@ -2397,9 +2477,28 @@ function TasksPage({ token, onLogout }) {
     const tags = quickTagNames.slice(0, 10);
     const assigneeId = assigneeIds[0] ?? null;
     const projectId = quickProjectId ? Number(quickProjectId) : null;
+    const dueDate = quickDueDate || (taskView === "date" && selectedDate ? selectedDate : (taskView === "today" ? todayDate : null));
+
     if (!title) return;
     try {
-      if (taskView === "inbox") {
+      if (quickFiles.length > 0) {
+        const formData = new FormData();
+        formData.append("title", title);
+        formData.append("description", "");
+        formData.append("status", "todo");
+        formData.append("priority", "medium");
+        formData.append("due_date", dueDate ? normalizeDueDate(dueDate) : "");
+        formData.append("section", (dueDate || taskView !== "inbox") ? "tasks" : "inbox");
+        formData.append("color", quickColor.trim() || "");
+        formData.append("assignee_employee_id", assigneeId ? String(assigneeId) : "");
+        formData.append("assignee_employee_ids", assigneeIds.join(","));
+        formData.append("project_id", projectId ? String(projectId) : "");
+        formData.append("tags", tags.join(","));
+        quickFiles.forEach((file) => formData.append("files", file));
+
+        await authRequestForm("/tasks/with-files", token, formData, { method: "POST" });
+        setToast({ message: "Задача с файлами добавлена" });
+      } else if (taskView === "inbox") {
         if (quickDueDate) {
           await authRequest("/tasks", token, {
             method: "POST",
@@ -2428,7 +2527,6 @@ function TasksPage({ token, onLogout }) {
           await authRequestForm("/tasks/inbox", token, formData, { method: "POST" });
         }
       } else {
-        const dueDate = quickDueDate || (taskView === "date" && selectedDate ? selectedDate : (taskView === "today" ? todayDate : null));
         await authRequest("/tasks", token, {
           method: "POST",
           body: JSON.stringify({
@@ -2452,6 +2550,7 @@ function TasksPage({ token, onLogout }) {
       setQuickAssigneeEmployeeIds([]);
       setQuickProjectId(null);
       setQuickTagNames([]);
+      setQuickFiles([]);
       await loadTasks();
     } catch (err) {
       setError(err.message);
@@ -4137,11 +4236,78 @@ function TasksPage({ token, onLogout }) {
                   </div>
                 )}
               </div>
-              <button type="submit" className="quick-action-btn" aria-label="Файлы" title="Файлы">
-                <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
-                  <path d="M8.5 12.5 14 7a3 3 0 1 1 4.2 4.2l-8 8a5 5 0 0 1-7.1-7.1l8-8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
+              <div className="quick-files-popover-wrap">
+                <button
+                  type="button"
+                  className={`quick-action-btn ${quickFiles.length ? "quick-action-btn-date-active" : ""}`}
+                  aria-label="Файлы"
+                  title={quickFiles.length > 0 ? quickFiles.map((f) => f.name).join(", ") : "Файлы"}
+                  onClick={() => {
+                    if (quickFiles.length === 0) {
+                      quickFileInputRef.current?.click();
+                    } else {
+                      setIsQuickFilesPopoverOpen((v) => !v);
+                    }
+                  }}
+                >
+                  {quickFiles.length > 0 && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      className="date-clear"
+                      onClick={(e) => { e.stopPropagation(); setQuickFiles([]); setIsQuickFilesPopoverOpen(false); }}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); setQuickFiles([]); setIsQuickFilesPopoverOpen(false); } }}
+                    >
+                      ×
+                    </span>
+                  )}
+                  <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
+                    <path d="M8.5 12.5 14 7a3 3 0 1 1 4.2 4.2l-8 8a5 5 0 0 1-7.1-7.1l8-8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  {quickFiles.length > 0 && <span className="quick-files-count">{quickFiles.length}</span>}
+                </button>
+                {isQuickFilesPopoverOpen && quickFiles.length > 0 && (
+                  <div className="quick-files-popover" role="dialog" aria-label="Прикрепленные файлы">
+                    <ul className="quick-files-list">
+                      {quickFiles.map((file, index) => (
+                        <li key={`${file.name}-${index}`}>
+                          <button
+                            type="button"
+                            className="quick-file-view-btn"
+                            onClick={() => {
+                              const url = URL.createObjectURL(file);
+                              window.open(url, "_blank");
+                              // Note: For a production app, consider revoking object URLs when no longer needed
+                              // URL.revokeObjectURL(url);
+                            }}
+                          >
+                            {file.name}
+                          </button>
+                          <button type="button" className="quick-file-remove-btn" onClick={(e) => { e.stopPropagation(); setQuickFiles((prev) => prev.filter((_, i) => i !== index)); }}>×</button>
+                        </li>
+                      ))}
+                    </ul>
+                    <button type="button" className="quick-files-add-more-btn" onClick={() => quickFileInputRef.current?.click()}>
+                      ＋ Добавить еще
+                    </button>
+                  </div>
+                )}
+                <input
+                  type="file"
+                  multiple
+                  ref={quickFileInputRef}
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const selected = Array.from(e.target.files || []);
+                    if (selected.length + quickFiles.length > 5) {
+                      setError("Можно прикрепить не более 5 файлов");
+                      return;
+                    }
+                    setQuickFiles((prev) => [...prev, ...selected]);
+                    e.target.value = "";
+                  }}
+                />
+              </div>
             </div>
           )}
         </form>
@@ -4280,9 +4446,22 @@ function TasksPage({ token, onLogout }) {
                           </div>
                         )}
                         {Array.isArray(task.attachments) && task.attachments.length ? (
-                          <small className="inbox-due">
-                            Файлы: {task.attachments.map((file) => file.original_name).join(", ")}
-                          </small>
+                          <div className="inbox-files-block">
+                            <span className="inbox-files-label">Файлы:</span>
+                            <div className="inbox-files-chips">
+                              {task.attachments.map((file) => (
+                                <button
+                                  key={file.id}
+                                  type="button"
+                                  className="inbox-file-chip"
+                                  title="Открыть или скачать"
+                                  onClick={() => openTaskAttachment(task.id, file.id, file.original_name)}
+                                >
+                                  📎 {file.original_name}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                         ) : null}
                         <div className="task-access-row">
                           {getTaskAssignees(task.id).map((member) => (
@@ -4929,10 +5108,31 @@ function TasksPage({ token, onLogout }) {
                   </label>
                   <p className="task-modal-files-hint">Не более 5 файлов, каждый до 10 МБ</p>
                   {!!modalExistingAttachments.length && (
-                    <ul className="task-modal-file-list">
+                    <ul className="task-modal-file-list task-modal-file-list-existing">
                       {modalExistingAttachments.map((file) => (
-                        <li key={`existing-${file.id}`}>
-                          <span>{file.original_name}</span>
+                        <li key={`existing-${file.id}`} className="task-modal-file-row">
+                          <div className="task-modal-file-info">
+                            <span className="task-modal-file-name">{file.original_name}</span>
+                            {file.size_bytes ? (
+                              <span className="task-modal-file-size">{formatFileSize(file.size_bytes)}</span>
+                            ) : null}
+                          </div>
+                          <div className="task-modal-file-actions">
+                            <button
+                              type="button"
+                              className="task-file-action-btn"
+                              onClick={() => openTaskAttachment(editingTaskId, file.id, file.original_name)}
+                            >
+                              Открыть
+                            </button>
+                            <button
+                              type="button"
+                              className="task-file-action-btn"
+                              onClick={() => downloadTaskAttachment(editingTaskId, file.id, file.original_name)}
+                            >
+                              Скачать
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>
