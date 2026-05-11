@@ -138,6 +138,14 @@ function mapPriority(priority) {
   return "High";
 }
 
+const TASK_WORKFLOW_OPTIONS = [
+  { id: "not_started", label: "Не началось" },
+  { id: "in_progress", label: "В работе" },
+  { id: "postponed", label: "Отложено" },
+  { id: "cancelled", label: "Отменено" },
+  { id: "note", label: "Заметка" },
+];
+
 function formatTodayLabel() {
   const weekday = new Date().toLocaleDateString("ru-RU", { weekday: "short" }).replace(".", "");
   return `Сегодня, ${weekday}`;
@@ -159,6 +167,20 @@ function isSameDay(left, right) {
   return left.getFullYear() === right.getFullYear()
     && left.getMonth() === right.getMonth()
     && left.getDate() === right.getDate();
+}
+
+function formatInboxDueMeta(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const today = startOfDay(new Date());
+  const d = startOfDay(date);
+  const hm = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  if (isSameDay(d, today)) {
+    const isMidnight = date.getHours() === 0 && date.getMinutes() === 0;
+    return isMidnight ? "Сегодня" : `Сегодня, ${hm}`;
+  }
+  return date.toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 function dateKey(date) {
@@ -1115,9 +1137,9 @@ function TasksPage({ token, onLogout }) {
   const [modalProjectId, setModalProjectId] = useState(null);
   const [editingTaskId, setEditingTaskId] = useState(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [datePickerTarget, setDatePickerTarget] = useState("quick"); // quick | modal
+  const [datePickerTarget, setDatePickerTarget] = useState("quick"); // quick | modal | row
   const [showEmployeePicker, setShowEmployeePicker] = useState(false);
-  const [employeePickerTarget, setEmployeePickerTarget] = useState("quick"); // quick | modal
+  const [employeePickerTarget, setEmployeePickerTarget] = useState("quick"); // quick | modal | row
   const [employeePickerAnchor, setEmployeePickerAnchor] = useState(null); // { top: number, left: number } | null
   const [employeePickerDraftIds, setEmployeePickerDraftIds] = useState([]);
   const [showProjectPicker, setShowProjectPicker] = useState(false);
@@ -1198,7 +1220,6 @@ function TasksPage({ token, onLogout }) {
   const [isScheduleSelecting, setIsScheduleSelecting] = useState(false);
   const [scheduleSelection, setScheduleSelection] = useState(null); // { startIndex, endIndex }
   const scheduleStartIndexRef = useRef(null);
-  const assigneeMenuRef = useRef(null);
   const projectMenuRef = useRef(null);
   const [teamSearch, setTeamSearch] = useState("");
   const [teamNotice, setTeamNotice] = useState("");
@@ -1216,7 +1237,12 @@ function TasksPage({ token, onLogout }) {
   const [showAddEmployeeModal, setShowAddEmployeeModal] = useState(false);
   const [employeeForm, setEmployeeForm] = useState({ fullName: "", email: "" });
   const [employeeFormError, setEmployeeFormError] = useState("");
-  const [assigneeMenuTaskId, setAssigneeMenuTaskId] = useState(null);
+  const [taskWorkflowMenuTaskId, setTaskWorkflowMenuTaskId] = useState(null);
+  const [taskRowMoreMenuTaskId, setTaskRowMoreMenuTaskId] = useState(null);
+  const [rowPickerTaskId, setRowPickerTaskId] = useState(null);
+  const [inboxReorderDragId, setInboxReorderDragId] = useState(null);
+  const [inboxDragOverTaskId, setInboxDragOverTaskId] = useState(null);
+  const [createSubtaskParentId, setCreateSubtaskParentId] = useState(null);
   const [teamMembers, setTeamMembers] = useState([]);
   const [taskAccessMap, setTaskAccessMap] = useState(() => {
     try {
@@ -1299,7 +1325,13 @@ function TasksPage({ token, onLogout }) {
     };
     if (taskView === "inbox") {
       const list = tasks.filter((task) => task.section === "inbox");
-      return filterStatus === "all" ? list : list.filter((task) => task.status === filterStatus);
+      const filtered = filterStatus === "all" ? list : list.filter((task) => task.status === filterStatus);
+      return [...filtered].sort((a, b) => {
+        const ao = Number(a.sort_order) || 0;
+        const bo = Number(b.sort_order) || 0;
+        if (ao !== bo) return ao - bo;
+        return b.id - a.id;
+      });
     }
     if (taskView === "overdue") {
       const now = Date.now();
@@ -1681,18 +1713,16 @@ function TasksPage({ token, onLogout }) {
   }, [tasks, ownerMemberId]);
 
   useEffect(() => {
+    if (taskWorkflowMenuTaskId === null && taskRowMoreMenuTaskId === null) return undefined;
     function onPointerDown(event) {
-      if (!assigneeMenuRef.current) return;
-      if (!assigneeMenuRef.current.contains(event.target)) {
-        setAssigneeMenuTaskId(null);
-      }
+      const t = event.target;
+      if (t?.closest?.(".task-workflow-popover") || t?.closest?.(".task-row-more-menu")) return;
+      setTaskWorkflowMenuTaskId(null);
+      setTaskRowMoreMenuTaskId(null);
     }
-    if (assigneeMenuTaskId !== null) {
-      window.addEventListener("mousedown", onPointerDown);
-      return () => window.removeEventListener("mousedown", onPointerDown);
-    }
-    return undefined;
-  }, [assigneeMenuTaskId]);
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [taskWorkflowMenuTaskId, taskRowMoreMenuTaskId]);
 
   useEffect(() => {
     function onPointerDown(event) {
@@ -1736,6 +1766,9 @@ function TasksPage({ token, onLogout }) {
   }
 
   function openDatePicker(target) {
+    if (target !== "row") {
+      setRowPickerTaskId(null);
+    }
     const baseDate = target === "modal"
       ? (modalDueDate || (selectedDate ? startOfDay(selectedDate) : todayDate))
       : (quickDueDate || (selectedDate ? startOfDay(selectedDate) : todayDate));
@@ -1767,6 +1800,32 @@ function TasksPage({ token, onLogout }) {
     openDatePicker(target);
   }
 
+  function openDatePickerForTaskRow(task, event) {
+    setRowPickerTaskId(task.id);
+    setDatePickerTarget("row");
+    const rect = event?.currentTarget?.getBoundingClientRect?.();
+    if (rect) {
+      const pickerWidth = 360;
+      const gap = 10;
+      const left = Math.max(12, rect.left - pickerWidth - gap);
+      const top = Math.max(12, rect.top);
+      setDatePickerAnchor({ left, top });
+    } else {
+      setDatePickerAnchor({ left: 12, top: 80 });
+    }
+    const base = task.due_date ? new Date(task.due_date) : (selectedDate ? startOfDay(selectedDate) : todayDate);
+    const normalized = startOfDay(base);
+    setDatePickerTab("date");
+    setDatePickerMonth(new Date(normalized.getFullYear(), normalized.getMonth(), 1));
+    setDatePickerDate(normalized);
+    setDatePickerRangeStart(normalized);
+    setDatePickerRangeEnd(normalized);
+    setDatePickerIntervalEnabled(false);
+    setDatePickerStartTime("09:00");
+    setDatePickerEndTime("10:00");
+    setShowDatePicker(true);
+  }
+
   function openEmployeePickerFromEvent(target, event) {
     const rect = event?.currentTarget?.getBoundingClientRect?.();
     if (rect) {
@@ -1779,9 +1838,32 @@ function TasksPage({ token, onLogout }) {
       setEmployeePickerAnchor({ left: 12, top: 80 });
     }
     setEmployeePickerTarget(target);
+    if (target !== "row") {
+      setRowPickerTaskId(null);
+    }
     setEmployeePickerDraftIds(
       target === "modal" ? [...modalAssigneeEmployeeIds] : [...quickAssigneeEmployeeIds],
     );
+    setShowEmployeePicker(true);
+  }
+
+  function openEmployeePickerForTaskRow(task, event) {
+    setEmployeePickerTarget("row");
+    setRowPickerTaskId(task.id);
+    const rect = event?.currentTarget?.getBoundingClientRect?.();
+    if (rect) {
+      const pickerWidth = 320;
+      const gap = 10;
+      const left = Math.max(12, rect.left - pickerWidth - gap);
+      const top = Math.max(12, rect.top);
+      setEmployeePickerAnchor({ left, top });
+    } else {
+      setEmployeePickerAnchor({ left: 12, top: 80 });
+    }
+    const ids = Array.isArray(task.assignee_employee_ids) && task.assignee_employee_ids.length
+      ? task.assignee_employee_ids.map(String)
+      : (task.assignee_employee_id ? [String(task.assignee_employee_id)] : []);
+    setEmployeePickerDraftIds(ids);
     setShowEmployeePicker(true);
   }
 
@@ -1831,8 +1913,24 @@ function TasksPage({ token, onLogout }) {
     setEmployeePickerDraftIds([]);
   }
 
-  function applyEmployeePickerSelection() {
-    if (employeePickerTarget === "modal") {
+  async function applyEmployeePickerSelection() {
+    if (employeePickerTarget === "row" && rowPickerTaskId) {
+      const ids = employeePickerDraftIds.map(Number).filter(Number.isFinite);
+      try {
+        await authRequest(`/tasks/${rowPickerTaskId}`, token, {
+          method: "PATCH",
+          body: JSON.stringify({
+            assignee_employee_ids: ids,
+            assignee_employee_id: ids[0] ?? null,
+          }),
+        });
+        setToast({ message: "Исполнители обновлены" });
+        await loadTasks();
+      } catch (err) {
+        setError(err.message);
+      }
+      setRowPickerTaskId(null);
+    } else if (employeePickerTarget === "modal") {
       setModalAssigneeEmployeeIds(employeePickerDraftIds);
     } else {
       setQuickAssigneeEmployeeIds(employeePickerDraftIds);
@@ -1869,7 +1967,7 @@ function TasksPage({ token, onLogout }) {
     setLabelPickerAnchor(null);
   }
 
-  function applyDatePickerSelection() {
+  async function applyDatePickerSelection() {
     const base = datePickerTab === "period" ? datePickerRangeStart : datePickerDate;
     const minutes = datePickerIntervalEnabled ? (parseTimeToMinutes(datePickerStartTime) ?? 0) : 0;
     const chosen = new Date(base);
@@ -1884,7 +1982,19 @@ function TasksPage({ token, onLogout }) {
       endTime: normalizeTimeString(datePickerEndTime, "10:00"),
     };
 
-    if (datePickerTarget === "modal") {
+    if (datePickerTarget === "row" && rowPickerTaskId) {
+      try {
+        await authRequest(`/tasks/${rowPickerTaskId}`, token, {
+          method: "PATCH",
+          body: JSON.stringify({ due_date: normalizeDueDate(chosen), section: "tasks" }),
+        });
+        setToast({ message: "Срок обновлён" });
+        await loadTasks();
+      } catch (err) {
+        setError(err.message);
+      }
+      setRowPickerTaskId(null);
+    } else if (datePickerTarget === "modal") {
       setModalDueDate(chosen);
       setModalDateSelection(selection);
     } else {
@@ -1897,7 +2007,9 @@ function TasksPage({ token, onLogout }) {
   }
 
   function resetDatePickerSelection() {
-    if (datePickerTarget === "modal") {
+    if (datePickerTarget === "row") {
+      setRowPickerTaskId(null);
+    } else if (datePickerTarget === "modal") {
       setModalDueDate(null);
       setModalDateSelection(null);
     } else {
@@ -2368,11 +2480,14 @@ function TasksPage({ token, onLogout }) {
         assignee_employee_ids: assigneeIds,
         project_id: projectId,
         tags,
+        parent_task_id: createSubtaskParentId || null,
       };
       if (editingTaskId) {
+        const editPayload = { ...payload };
+        delete editPayload.parent_task_id;
         await authRequest(`/tasks/${editingTaskId}`, token, {
           method: "PATCH",
-          body: JSON.stringify(payload),
+          body: JSON.stringify(editPayload),
         });
         setToast({ message: "Задача обновлена" });
       } else if (modalFiles.length) {
@@ -2387,6 +2502,7 @@ function TasksPage({ token, onLogout }) {
         formData.append("assignee_employee_id", assigneeId ? String(assigneeId) : "");
         formData.append("assignee_employee_ids", assigneeIds.join(","));
         formData.append("project_id", projectId ? String(projectId) : "");
+        formData.append("parent_task_id", createSubtaskParentId ? String(createSubtaskParentId) : "");
         formData.append("tags", tags.join(","));
         modalFiles.forEach((file) => formData.append("files", file));
         await authRequestForm("/tasks/with-files", token, formData, { method: "POST" });
@@ -2403,6 +2519,7 @@ function TasksPage({ token, onLogout }) {
         formData.append("assignee_employee_id", assigneeId ? String(assigneeId) : "");
         formData.append("assignee_employee_ids", assigneeIds.join(","));
         formData.append("project_id", projectId ? String(projectId) : "");
+        formData.append("parent_task_id", createSubtaskParentId ? String(createSubtaskParentId) : "");
         formData.append("tags", tags.join(","));
         modalFiles.forEach((file) => formData.append("files", file));
         await authRequestForm("/tasks/inbox", token, formData, { method: "POST" });
@@ -2418,11 +2535,16 @@ function TasksPage({ token, onLogout }) {
       setIsModalColorOpen(false);
       setModalDueDate(null);
       setEditingTaskId(null);
+      setCreateSubtaskParentId(null);
       setShowCreateModal(false);
       setCurrentSection("tasks");
       if (!editingTaskId) {
         const hasFiles = modalFiles.length > 0;
-        setToast({ message: hasFiles ? "Задача с файлами добавлена" : (modalDueDate ? "Задача добавлена с датой" : "Задача добавлена во «Входящие»") });
+        if (createSubtaskParentId) {
+          setToast({ message: "Подзадача добавлена" });
+        } else {
+          setToast({ message: hasFiles ? "Задача с файлами добавлена" : (modalDueDate ? "Задача добавлена с датой" : "Задача добавлена во «Входящие»") });
+        }
       }
       await loadTasks();
     } catch (err) {
@@ -2456,7 +2578,180 @@ function TasksPage({ token, onLogout }) {
     }
   }
 
+  async function patchTaskFields(taskId, body) {
+    await authRequest(`/tasks/${taskId}`, token, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+    await loadTasks();
+  }
+
+  async function reorderInboxTasks(orderedIds) {
+    await authRequest("/tasks/reorder", token, {
+      method: "POST",
+      body: JSON.stringify({ task_ids: orderedIds }),
+    });
+    await loadTasks();
+  }
+
+  async function copyTaskToBoard(task) {
+    try {
+      let list = await authRequest("/boards", token, { method: "GET" });
+      if (!Array.isArray(list) || !list.length) {
+        await authRequest("/boards", token, {
+          method: "POST",
+          body: JSON.stringify({ name: "Как работают доски", with_default_columns: true }),
+        });
+        list = await authRequest("/boards", token, { method: "GET" });
+      }
+      const firstBoard = list[0];
+      const detail = await authRequest(`/boards/${firstBoard.id}`, token, { method: "GET" });
+      const colId = detail?.columns?.[0]?.id;
+      if (!colId) {
+        notify("На доске нет колонок");
+        return;
+      }
+      await authRequest(`/boards/columns/${colId}/cards`, token, {
+        method: "POST",
+        body: JSON.stringify({
+          title: String(task.title || "").trim() || "Задача",
+          description: String(task.description || "").trim() || null,
+        }),
+      });
+      notify("Скопировано на доску");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function taskDeepLink(taskId) {
+    const path = window.location.pathname || "/app";
+    const origin = window.location.origin || "";
+    return `${origin}${path}?task=${encodeURIComponent(String(taskId))}`;
+  }
+
+  function googleCalendarUrlForTask(task) {
+    const title = encodeURIComponent(String(task.title || "Задача"));
+    const start = task.due_date ? new Date(task.due_date) : new Date();
+    if (Number.isNaN(start.getTime())) return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}`;
+    const y = start.getUTCFullYear();
+    const m = String(start.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(start.getUTCDate()).padStart(2, "0");
+    const h = String(start.getUTCHours()).padStart(2, "0");
+    const mi = String(start.getUTCMinutes()).padStart(2, "0");
+    const dates = `${y}${m}${d}T${h}${mi}00Z/${y}${m}${d}T${h}${mi}00Z`;
+    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${dates}`;
+  }
+
+  async function duplicateTask(task) {
+    try {
+      const assigneeIds = Array.isArray(task.assignee_employee_ids) ? task.assignee_employee_ids : [];
+      await authRequest("/tasks", token, {
+        method: "POST",
+        body: JSON.stringify({
+          title: `${String(task.title || "").trim() || "Задача"} (копия)`,
+          description: task.description ?? null,
+          status: "todo",
+          priority: task.priority || "medium",
+          due_date: task.due_date ? normalizeDueDate(new Date(task.due_date)) : null,
+          is_favorite: Boolean(task.is_favorite),
+          is_unread: true,
+          section: task.section === "inbox" && !task.due_date ? "inbox" : "tasks",
+          color: task.color || null,
+          assignee_employee_id: task.assignee_employee_id ?? null,
+          project_id: task.project_id ?? null,
+          parent_task_id: null,
+          workflow_status:
+            task.status === "done"
+              ? "not_started"
+              : (task.workflow_status === "in_progress" || task.status === "in_progress"
+                ? "in_progress"
+                : (task.workflow_status || "not_started")),
+          assignee_employee_ids: assigneeIds,
+          tags: Array.isArray(task.tags) ? task.tags : [],
+        }),
+      });
+      notify("Копия создана");
+      await loadTasks();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function cutTaskToClipboard(task) {
+    try {
+      const payload = JSON.stringify({
+        title: task.title,
+        description: task.description,
+        tags: task.tags,
+        color: task.color,
+      });
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(payload);
+      }
+      await deleteTask(task.id);
+      notify("Вырезано в буфер");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function toggleInboxTaskComplete(task) {
+    const done = task.status === "done";
+    try {
+      if (done) {
+        const wf = task.workflow_status || "not_started";
+        const nextStatus = wf === "in_progress" ? "in_progress" : "todo";
+        await patchTaskFields(task.id, { status: nextStatus });
+      } else {
+        await patchTaskFields(task.id, { status: "done" });
+      }
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function applyTaskWorkflow(task, workflowId) {
+    try {
+      await patchTaskFields(task.id, { workflow_status: workflowId });
+      setTaskWorkflowMenuTaskId(null);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function patchTaskDueTomorrow(task) {
+    const t = new Date();
+    t.setDate(t.getDate() + 1);
+    t.setHours(23, 59, 0, 0);
+    try {
+      await patchTaskFields(task.id, { due_date: normalizeDueDate(t), section: "tasks" });
+      notify("Срок: завтра");
+    } catch (err) {
+      setError(err.message);
+    }
+    setTaskRowMoreMenuTaskId(null);
+  }
+
+  function openCreateSubtaskModal(parentTask) {
+    setEditingTaskId(null);
+    setCreateSubtaskParentId(parentTask.id);
+    setModalTitle("");
+    setModalDescription("");
+    setModalFiles([]);
+    setModalExistingAttachments([]);
+    setModalColor(String(parentTask.color || ""));
+    setModalTagsDraft(Array.isArray(parentTask.tags) ? parentTask.tags.join(", ") : "");
+    setModalAssigneeEmployeeIds(
+      Array.isArray(parentTask.assignee_employee_ids) ? parentTask.assignee_employee_ids.map(String) : [],
+    );
+    setModalProjectId(parentTask.project_id ?? null);
+    setModalDueDate(null);
+    setShowCreateModal(true);
+  }
+
   function openEditTaskModal(task) {
+    setCreateSubtaskParentId(null);
     setEditingTaskId(task.id);
     setModalTitle(String(task.title || ""));
     setModalDescription(String(task.description || ""));
@@ -2473,6 +2768,7 @@ function TasksPage({ token, onLogout }) {
   function closeTaskModal() {
     setShowCreateModal(false);
     setEditingTaskId(null);
+    setCreateSubtaskParentId(null);
   }
 
   async function onDropStatus(targetStatus) {
@@ -2625,6 +2921,7 @@ function TasksPage({ token, onLogout }) {
   }, [activeBoard, boardsSearch, boardsFilter]);
   const modalHeaderTitle = useMemo(() => {
     if (editingTaskId) return "Изменить задачу";
+    if (createSubtaskParentId) return "Новая подзадача";
     const sel = modalDateSelection;
     if (!sel && !modalDueDate) return "Новая задача";
 
@@ -2646,7 +2943,7 @@ function TasksPage({ token, onLogout }) {
       return `Добавить задачу на ${formatDayMonthRu(start)} - ${formatDayMonthRu(end)}`;
     }
     return `Добавить задачу на ${formatDayMonthRu(sel?.date || modalDueDate)}`;
-  }, [editingTaskId, modalDateSelection, modalDueDate]);
+  }, [editingTaskId, createSubtaskParentId, modalDateSelection, modalDueDate]);
 
   useEffect(() => {
     if (currentSection !== "boards") return;
@@ -3852,87 +4149,239 @@ function TasksPage({ token, onLogout }) {
 
         {currentSection === "tasks" && (
           <section className="inbox-list">
-            {visibleTasks.map((task) => (
-                <article key={task.id} className="inbox-item">
-                  <div className="inbox-item-main">
-                    <label className="inbox-checkbox">
-                      <input type="checkbox" />
-                      <span />
-                    </label>
-                    <div className="inbox-text">
-                      <div className="inbox-title-row">
-                        {task.color ? <span className={`task-color-dot task-color-${task.color}`} aria-hidden="true" /> : null}
-                        <p>{task.title}</p>
+            {visibleTasks.map((task) => {
+              const wf = task.workflow_status || "not_started";
+              const done = task.status === "done";
+              const dueMeta = formatInboxDueMeta(task.due_date);
+              return (
+                <article
+                  key={task.id}
+                  className={`inbox-item ${done ? "inbox-item-done" : ""} ${inboxDragOverTaskId === task.id ? "inbox-item-drag-over" : ""}`}
+                  onDragOver={(e) => {
+                    if (taskView !== "inbox" || !inboxReorderDragId || inboxReorderDragId === task.id) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    setInboxDragOverTaskId(task.id);
+                  }}
+                  onDragLeave={() => setInboxDragOverTaskId((cur) => (cur === task.id ? null : cur))}
+                  onDrop={async (e) => {
+                    if (taskView !== "inbox") return;
+                    e.preventDefault();
+                    const raw = e.dataTransfer.getData("text/plain");
+                    const dragId = raw ? Number(raw) : inboxReorderDragId;
+                    if (!Number.isFinite(dragId) || dragId === task.id) {
+                      setInboxReorderDragId(null);
+                      setInboxDragOverTaskId(null);
+                      return;
+                    }
+                    const ids = visibleTasks.map((t) => t.id);
+                    const from = ids.indexOf(dragId);
+                    const to = ids.indexOf(task.id);
+                    if (from < 0 || to < 0) return;
+                    const next = [...ids];
+                    next.splice(from, 1);
+                    next.splice(to, 0, dragId);
+                    try {
+                      await reorderInboxTasks(next);
+                    } catch (err) {
+                      setError(err.message);
+                    }
+                    setInboxReorderDragId(null);
+                    setInboxDragOverTaskId(null);
+                  }}
+                >
+                  {taskView === "inbox" ? (
+                    <button
+                      type="button"
+                      className="inbox-drag-handle"
+                      draggable
+                      title="Перетащить"
+                      aria-label="Изменить порядок"
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", String(task.id));
+                        setInboxReorderDragId(task.id);
+                      }}
+                      onDragEnd={() => {
+                        setInboxReorderDragId(null);
+                        setInboxDragOverTaskId(null);
+                      }}
+                    >
+                      <span className="inbox-drag-dots" aria-hidden="true">⋮⋮</span>
+                    </button>
+                  ) : null}
+                  <div className="inbox-item-inner">
+                    <div className="inbox-item-main">
+                      <div className="inbox-status-block">
+                        <button
+                          type="button"
+                          className={`inbox-workflow-trigger inbox-wf-${wf}`}
+                          title="Статус"
+                          aria-haspopup="menu"
+                          aria-expanded={taskWorkflowMenuTaskId === task.id}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            setTaskRowMoreMenuTaskId(null);
+                            setTaskWorkflowMenuTaskId((cur) => (cur === task.id ? null : task.id));
+                          }}
+                        >
+                          <span className="inbox-workflow-trigger-inner" aria-hidden="true" />
+                        </button>
+                        <label className="inbox-checkbox">
+                          <input
+                            type="checkbox"
+                            checked={done}
+                            onChange={() => toggleInboxTaskComplete(task)}
+                          />
+                          <span />
+                        </label>
+                        {taskWorkflowMenuTaskId === task.id ? (
+                          <div className="task-workflow-popover" role="menu">
+                            {TASK_WORKFLOW_OPTIONS.map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                role="menuitem"
+                                className={`task-workflow-item ${wf === opt.id ? "task-workflow-item-active" : ""}`}
+                                onClick={() => applyTaskWorkflow(task, opt.id)}
+                              >
+                                <span className={`task-workflow-icon task-workflow-icon-${opt.id}`} aria-hidden="true" />
+                                <span>{opt.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
-                      {!!(task.tags && task.tags.length) && (
-                        <div className="task-tags-row">
-                          {task.tags.slice(0, 6).map((tag) => (
-                            <span key={tag} className="task-tag-chip">#{tag}</span>
+                      <div className="inbox-text">
+                        <div className="inbox-title-row">
+                          {task.color ? <span className={`task-color-dot task-color-${task.color}`} aria-hidden="true" /> : null}
+                          <p className={done ? "inbox-title-done" : ""}>{task.title}</p>
+                        </div>
+                        {dueMeta ? (
+                          <small className="inbox-due-inline">
+                            <span className="inbox-due-cal" aria-hidden="true">📅</span>
+                            {dueMeta}
+                          </small>
+                        ) : null}
+                        {String(task.description || "").trim() ? <small className="inbox-desc">{task.description}</small> : null}
+                        {!!(task.tags && task.tags.length) && (
+                          <div className="task-tags-row">
+                            {task.tags.slice(0, 6).map((tag) => (
+                              <span key={tag} className="task-tag-chip">#{tag}</span>
+                            ))}
+                          </div>
+                        )}
+                        {Array.isArray(task.attachments) && task.attachments.length ? (
+                          <small className="inbox-due">
+                            Файлы: {task.attachments.map((file) => file.original_name).join(", ")}
+                          </small>
+                        ) : null}
+                        <div className="task-access-row">
+                          {getTaskAssignees(task.id).map((member) => (
+                            <span key={member.id} className="task-access-chip" title={`${member.full_name} (${member.email})`}>
+                              {getNameInitials(member.full_name)}
+                            </span>
                           ))}
                         </div>
-                      )}
-                      <small>{task.description || " "}</small>
-                      {task.due_date ? <small className="inbox-due">{formatDueDate(task.due_date)}</small> : null}
-                      {Array.isArray(task.attachments) && task.attachments.length ? (
-                        <small className="inbox-due">
-                          Файлы: {task.attachments.map((file) => file.original_name).join(", ")}
-                        </small>
-                      ) : null}
-                      {Array.isArray(task.assignee_employee_ids) && task.assignee_employee_ids.length ? (
-                        <small className="inbox-due">
-                          Исполнители: {task.assignee_employee_ids
-                            .map((id) => teamMembers.find((m) => String(m.employee_pk) === String(id))?.full_name)
-                            .filter(Boolean)
-                            .join(", ") || "—"}
-                        </small>
-                      ) : task.assignee_employee_id ? (
-                        <small className="inbox-due">
-                          Исполнитель: {teamMembers.find((m) => String(m.employee_pk) === String(task.assignee_employee_id))?.full_name || "—"}
-                        </small>
-                      ) : null}
-                      <div className="task-access-row">
-                        {getTaskAssignees(task.id).map((member) => (
-                          <span key={member.id} className="task-access-chip" title={`${member.full_name} (${member.email})`}>
-                            {getNameInitials(member.full_name)}
-                          </span>
-                        ))}
+                      </div>
+                    </div>
+                    <div className="inbox-item-actions inbox-item-actions-bar">
+                      <button
+                        type="button"
+                        className="inbox-toolbar-btn"
+                        title="Поручить"
+                        aria-label="Поручить"
+                        onClick={(ev) => openEmployeePickerForTaskRow(task, ev)}
+                      >
+                        <svg className="inbox-toolbar-svg" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Zm0 2c-4 0-7 2-7 4v1h14v-1c0-2-3-4-7-4Z" fill="currentColor" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="inbox-toolbar-btn"
+                        title="Дата и время"
+                        aria-label="Дата и время"
+                        onClick={(ev) => openDatePickerForTaskRow(task, ev)}
+                      >
+                        <svg className="inbox-toolbar-svg" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M7 3v2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2V3h-2v2H9V3H7Zm-2 8h14v8H5v-8Zm2-4h10v2H7V7Z" fill="currentColor" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="inbox-toolbar-btn"
+                        title="Подзадача"
+                        aria-label="Создать подзадачу"
+                        onClick={() => openCreateSubtaskModal(task)}
+                      >
+                        <svg className="inbox-toolbar-svg" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M4 6h8v2H4V6Zm0 5h6v2H4v-2Zm10 0h6v6h-6v-6Zm2 2v2h2v-2h-2ZM4 16h8v2H4v-2Z" fill="currentColor" />
+                        </svg>
+                      </button>
+                      <div className="inbox-toolbar-more-wrap">
+                        <button
+                          type="button"
+                          className={`inbox-toolbar-btn ${taskRowMoreMenuTaskId === task.id ? "inbox-toolbar-btn-active" : ""}`}
+                          title="Ещё"
+                          aria-label="Меню"
+                          aria-expanded={taskRowMoreMenuTaskId === task.id}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            setTaskWorkflowMenuTaskId(null);
+                            setTaskRowMoreMenuTaskId((cur) => (cur === task.id ? null : task.id));
+                          }}
+                        >
+                          <svg className="inbox-toolbar-svg" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M6 11a2 2 0 1 1 0 .01V11Zm6 0a2 2 0 1 1 0 .01V11Zm6 0a2 2 0 1 1 0 .01V11Z" fill="currentColor" />
+                          </svg>
+                        </button>
+                        {taskRowMoreMenuTaskId === task.id ? (
+                          <div className="task-row-more-menu" role="menu">
+                            <button type="button" className="task-row-more-item" role="menuitem" onClick={() => patchTaskDueTomorrow(task)}>
+                              <span className="task-row-more-ic" aria-hidden="true">⎘</span>
+                              На завтра
+                            </button>
+                            <button type="button" className="task-row-more-item" role="menuitem" onClick={(ev) => { setTaskRowMoreMenuTaskId(null); openDatePickerForTaskRow(task, ev); }}>
+                              <span className="task-row-more-ic" aria-hidden="true">▦</span>
+                              Выбрать дату
+                            </button>
+                            <button type="button" className="task-row-more-item" role="menuitem" onClick={() => { setTaskRowMoreMenuTaskId(null); duplicateTask(task); }}>
+                              <span className="task-row-more-ic" aria-hidden="true">⎘</span>
+                              Копировать
+                            </button>
+                            <button type="button" className="task-row-more-item" role="menuitem" onClick={() => { setTaskRowMoreMenuTaskId(null); cutTaskToClipboard(task); }}>
+                              <span className="task-row-more-ic" aria-hidden="true">✂</span>
+                              Вырезать
+                            </button>
+                            <button type="button" className="task-row-more-item" role="menuitem" onClick={async () => { setTaskRowMoreMenuTaskId(null); try { await patchTaskFields(task.id, { is_unread: true }); notify("Отмечено как непрочитанное"); } catch (err) { setError(err.message); } }}>
+                              <span className="task-row-more-ic" aria-hidden="true">◐</span>
+                              Отметить непрочитанной
+                            </button>
+                            <button type="button" className="task-row-more-item" role="menuitem" onClick={() => { setTaskRowMoreMenuTaskId(null); copyTaskToBoard(task); }}>
+                              <span className="task-row-more-ic" aria-hidden="true">▦</span>
+                              Копировать в доску
+                            </button>
+                            <button type="button" className="task-row-more-item" role="menuitem" onClick={async () => { setTaskRowMoreMenuTaskId(null); try { await navigator.clipboard.writeText(taskDeepLink(task.id)); notify("Ссылка скопирована"); } catch (err) { setError(err.message); } }}>
+                              <span className="task-row-more-ic" aria-hidden="true">🔗</span>
+                              Копировать ссылку на задачу
+                            </button>
+                            <button type="button" className="task-row-more-item" role="menuitem" onClick={() => { setTaskRowMoreMenuTaskId(null); window.open(googleCalendarUrlForTask(task), "_blank", "noopener,noreferrer"); }}>
+                              <span className="task-row-more-ic" aria-hidden="true">＋</span>
+                              Добавить в Google календарь
+                            </button>
+                            <button type="button" className="task-row-more-item task-row-more-item-danger" role="menuitem" onClick={() => { setTaskRowMoreMenuTaskId(null); deleteTask(task.id); }}>
+                              <span className="task-row-more-ic" aria-hidden="true">🗑</span>
+                              Удалить
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                     </div>
                   </div>
-                  <div className="inbox-item-actions">
-                    <div className="task-assignee-menu-wrap" ref={assigneeMenuTaskId === task.id ? assigneeMenuRef : null}>
-                      <button
-                        type="button"
-                        className="quick-action-btn"
-                        title="Доступ сотрудников"
-                        onClick={() => setAssigneeMenuTaskId((current) => (current === task.id ? null : task.id))}
-                      >
-                        👤
-                      </button>
-                      {assigneeMenuTaskId === task.id && (
-                        <div className="task-assignee-menu">
-                          <p>Доступ к задаче</p>
-                          {teamMembers.map((member) => {
-                            const selected = getTaskAssignees(task.id).some((item) => item.id === member.id);
-                            return (
-                              <label key={member.id} className="task-assignee-item">
-                                <input
-                                  type="checkbox"
-                                  checked={selected}
-                                  onChange={() => toggleTaskAccess(task.id, member.id)}
-                                />
-                                <span>{member.full_name}</span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                    <button type="button" className="quick-action-btn" title="Изменить задачу" onClick={() => openEditTaskModal(task)}>✎</button>
-                    <button type="button" className="quick-action-btn" title="Файлы" onClick={() => notify("Файлы доступны при создании во «Входящие»")}>📎</button>
-                  </div>
                 </article>
-              ))}
+              );
+            })}
           </section>
         )}
 

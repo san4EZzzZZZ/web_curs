@@ -7,7 +7,7 @@ from app.api.deps import get_current_user
 from app.db.database import get_db_session
 from app.models.user import User
 from app.models.task import TaskPriority, TaskStatus
-from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
+from app.schemas.task import TaskCreate, TaskRead, TaskReorderBody, TaskUpdate
 from app.services.task_service import TaskService
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
@@ -31,6 +31,7 @@ async def create_inbox_task(
     color: str | None = Form(default=None),
     assignee_employee_id: int | None = Form(default=None),
     project_id: int | None = Form(default=None),
+    parent_task_id: int | None = Form(default=None),
     assignee_employee_ids: str = Form(default=""),
     tags: str = Form(default=""),
     files: list[UploadFile] = File(default=[]),
@@ -50,6 +51,7 @@ async def create_inbox_task(
         project_id=project_id,
         assignee_employee_ids=assignee_ids_list,
         tags=tag_list,
+        parent_task_id=parent_task_id,
     )
     return TaskRead.model_validate(task)
 
@@ -65,6 +67,7 @@ async def create_task_with_files(
     color: str | None = Form(default=None),
     assignee_employee_id: int | None = Form(default=None),
     project_id: int | None = Form(default=None),
+    parent_task_id: int | None = Form(default=None),
     assignee_employee_ids: str = Form(default=""),
     tags: str = Form(default=""),
     files: list[UploadFile] = File(default=[]),
@@ -102,6 +105,7 @@ async def create_task_with_files(
         project_id=project_id,
         assignee_employee_ids=assignee_ids_list,
         tags=tag_list,
+        parent_task_id=parent_task_id,
     )
     return TaskRead.model_validate(task)
 
@@ -114,6 +118,16 @@ async def list_tasks(
     service = TaskService(session)
     tasks = await service.list_tasks(user_id=current_user.id)
     return [TaskRead.model_validate(task) for task in tasks]
+
+
+@router.post("/reorder", status_code=status.HTTP_204_NO_CONTENT)
+async def reorder_tasks(
+    payload: TaskReorderBody,
+    session: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    service = TaskService(session)
+    await service.reorder_tasks(user_id=current_user.id, ordered_ids=payload.task_ids)
 
 
 @router.get("/{task_id}", response_model=TaskRead)

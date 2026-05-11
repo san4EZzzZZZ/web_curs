@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
@@ -46,6 +46,13 @@ class Task(Base):
         ForeignKey("projects.id", ondelete="SET NULL"),
         nullable=True,
     )
+    parent_task_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tasks.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    workflow_status: Mapped[str] = mapped_column(String(32), nullable=False, default="not_started")
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_unread: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     owner: Mapped["User"] = relationship(back_populates="tasks")

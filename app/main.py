@@ -90,6 +90,50 @@ async def on_startup() -> None:
                 """
             )
         )
+        await connection.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS workflow_status VARCHAR(32) NOT NULL DEFAULT 'not_started'"))
+        await connection.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0"))
+        await connection.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS parent_task_id INTEGER"))
+        await connection.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS is_unread BOOLEAN NOT NULL DEFAULT FALSE"))
+        await connection.execute(
+            text(
+                """
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_constraint WHERE conname = 'fk_tasks_parent_task_id_tasks'
+                    ) THEN
+                        ALTER TABLE tasks
+                        ADD CONSTRAINT fk_tasks_parent_task_id_tasks
+                        FOREIGN KEY (parent_task_id) REFERENCES tasks(id) ON DELETE CASCADE;
+                    END IF;
+                END
+                $$;
+                """
+            )
+        )
+        await connection.execute(
+            text(
+                """
+                UPDATE tasks
+                SET workflow_status = 'in_progress'
+                WHERE status::text = 'in_progress'
+                  AND workflow_status = 'not_started';
+                """
+            )
+        )
+        await connection.execute(
+            text(
+                """
+                UPDATE tasks AS t
+                SET sort_order = sq.rn * 10
+                FROM (
+                    SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY id DESC) AS rn
+                    FROM tasks
+                ) AS sq
+                WHERE t.id = sq.id AND t.sort_order = 0;
+                """
+            )
+        )
 
 
 def frontend_index() -> FileResponse:

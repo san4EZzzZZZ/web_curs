@@ -4,11 +4,11 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.task import Task
+from app.models.task import Task, TaskStatus
 from app.models.task_assignee import TaskAssignee
 from app.models.task_file import TaskFile
 from app.models.task_tag import TaskTag, TaskTagLink
@@ -98,6 +98,20 @@ class TaskService:
         for employee_id in normalized:
             self.session.add(TaskAssignee(task_id=task.id, employee_id=employee_id))
 
+    async def _next_sort_order(self, *, user_id: int) -> int:
+        result = await self.session.execute(
+            select(func.coalesce(func.max(Task.sort_order), 0)).where(Task.user_id == user_id)
+        )
+        return int(result.scalar_one() or 0) + 10
+
+    async def _ensure_parent_task(self, *, user_id: int, parent_task_id: int, task_id: int | None) -> None:
+        if task_id is not None and int(parent_task_id) == int(task_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Задача не может быть родителем самой себя",
+            )
+        await self.get_task(task_id=int(parent_task_id), user_id=user_id)
+
     async def _ensure_project_allowed(self, *, user_id: int, project_id: int) -> None:
         result = await self.session.execute(
             select(Project.id).where(
@@ -114,10 +128,14 @@ class TaskService:
         assignee_employee_ids = data.pop("assignee_employee_ids", []) or []
         assignee_employee_id = data.get("assignee_employee_id")
         project_id = data.get("project_id")
+        parent_task_id = data.get("parent_task_id")
+        data.pop("sort_order", None)
         if assignee_employee_id is not None:
             await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(assignee_employee_id))
         if project_id is not None:
             await self._ensure_project_allowed(user_id=user_id, project_id=int(project_id))
+        if parent_task_id is not None:
+            await self._ensure_parent_task(user_id=user_id, parent_task_id=int(parent_task_id), task_id=None)
         if assignee_employee_ids and assignee_employee_id is None:
             data["assignee_employee_id"] = int(assignee_employee_ids[0])
         if data.get("due_date") is None and data.get("section") in (None, "", "tasks"):
@@ -125,7 +143,20 @@ class TaskService:
             data["is_favorite"] = True
         if data.get("due_date") is not None and data.get("section") == "inbox":
             data["section"] = "tasks"
-        task = Task(**data, user_id=user_id)
+        st = data.get("status")
+        if isinstance(st, TaskStatus):
+            st_val = st
+        else:
+            try:
+                st_val = TaskStatus(str(st or "todo"))
+            except ValueError:
+                st_val = TaskStatus.TODO
+        if st_val == TaskStatus.IN_PROGRESS:
+            data["workflow_status"] = "in_progress"
+        elif data.get("workflow_status") is None:
+            data["workflow_status"] = "not_started"
+        sort_order = await self._next_sort_order(user_id=user_id)
+        task = Task(**data, user_id=user_id, sort_order=sort_order)
         self.session.add(task)
         await self.session.flush()
         await self._set_task_assignees(task=task, user_id=user_id, employee_ids=assignee_employee_ids)
@@ -164,7 +195,7 @@ class TaskService:
                 selectinload(Task.assignee_links),
             )
             .where(Task.user_id == user_id)
-            .order_by(Task.id.desc())
+            .order_by(Task.sort_order.asc(), Task.id.desc())
         )
         result = await self.session.execute(query)
         return list(result.scalars().all())
@@ -179,6 +210,12 @@ class TaskService:
             await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(updates["assignee_employee_id"]))
         if "project_id" in updates and updates["project_id"] is not None:
             await self._ensure_project_allowed(user_id=user_id, project_id=int(updates["project_id"]))
+        if "parent_task_id" in updates and updates["parent_task_id"] is not None:
+            await self._ensure_parent_task(
+                user_id=user_id,
+                parent_task_id=int(updates["parent_task_id"]),
+                task_id=task_id,
+            )
         tags = None
         if "tags" in updates:
             tags = updates.pop("tags")
@@ -188,6 +225,23 @@ class TaskService:
                 updates.setdefault("is_favorite", True)
             elif task.section == "inbox":
                 updates.setdefault("section", "tasks")
+
+        workflow_requested = updates.pop("workflow_status", None)
+        status_requested = updates.pop("status", None)
+
+        if status_requested == TaskStatus.DONE:
+            task.status = TaskStatus.DONE
+        elif workflow_requested is not None:
+            task.workflow_status = workflow_requested
+            if status_requested is not None:
+                task.status = status_requested
+            else:
+                task.status = (
+                    TaskStatus.IN_PROGRESS if workflow_requested == "in_progress" else TaskStatus.TODO
+                )
+        elif status_requested is not None:
+            task.status = status_requested
+
         for key, value in updates.items():
             setattr(task, key, value)
         if assignee_employee_ids is not None:
@@ -203,6 +257,18 @@ class TaskService:
         await self.session.delete(task)
         await self.session.commit()
 
+    async def reorder_tasks(self, *, user_id: int, ordered_ids: list[int]) -> None:
+        unique_ids = list(dict.fromkeys(int(x) for x in ordered_ids))
+        result = await self.session.execute(
+            select(Task).where(Task.user_id == user_id, Task.id.in_(unique_ids))
+        )
+        found = {t.id: t for t in result.scalars().all()}
+        if len(found) != len(unique_ids):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Некорректный список задач")
+        for idx, tid in enumerate(unique_ids):
+            found[tid].sort_order = (idx + 1) * 10
+        await self.session.commit()
+
     async def create_inbox_task(
         self,
         *,
@@ -215,6 +281,7 @@ class TaskService:
         project_id: int | None = None,
         assignee_employee_ids: list[int] | None = None,
         tags: list[str] | None = None,
+        parent_task_id: int | None = None,
     ) -> Task:
         if len(files) > self.MAX_FILES_PER_TASK:
             raise HTTPException(
@@ -250,10 +317,13 @@ class TaskService:
             await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(assignee_employee_id))
         if project_id is not None:
             await self._ensure_project_allowed(user_id=user_id, project_id=int(project_id))
+        if parent_task_id is not None:
+            await self._ensure_parent_task(user_id=user_id, parent_task_id=int(parent_task_id), task_id=None)
         normalized_ids = [int(v) for v in (assignee_employee_ids or [])]
         if normalized_ids and assignee_employee_id is None:
             assignee_employee_id = normalized_ids[0]
 
+        sort_order = await self._next_sort_order(user_id=user_id)
         task = Task(
             title=title,
             description=description,
@@ -266,6 +336,9 @@ class TaskService:
             color=color.strip() if color else None,
             assignee_employee_id=assignee_employee_id,
             project_id=project_id,
+            parent_task_id=parent_task_id,
+            workflow_status="not_started",
+            sort_order=sort_order,
             attachments=file_models,
         )
         self.session.add(task)
@@ -321,12 +394,15 @@ class TaskService:
         assignee_employee_ids: list[int] | None = None,
         tags: list[str] | None = None,
         section: str | None = None,
+        parent_task_id: int | None = None,
     ) -> Task:
         file_models = await self._store_files(files)
         if assignee_employee_id is not None:
             await self._ensure_assignee_allowed(user_id=user_id, employee_id=int(assignee_employee_id))
         if project_id is not None:
             await self._ensure_project_allowed(user_id=user_id, project_id=int(project_id))
+        if parent_task_id is not None:
+            await self._ensure_parent_task(user_id=user_id, parent_task_id=int(parent_task_id), task_id=None)
         normalized_ids = [int(v) for v in (assignee_employee_ids or [])]
         if normalized_ids and assignee_employee_id is None:
             assignee_employee_id = normalized_ids[0]
@@ -339,6 +415,8 @@ class TaskService:
         if due_date is not None and effective_section == "inbox":
             effective_section = "tasks"
 
+        wf = "in_progress" if str(status_value) == "in_progress" else "not_started"
+        sort_order = await self._next_sort_order(user_id=user_id)
         task = Task(
             title=title,
             description=description,
@@ -351,6 +429,9 @@ class TaskService:
             color=color.strip() if color else None,
             assignee_employee_id=assignee_employee_id,
             project_id=project_id,
+            parent_task_id=parent_task_id,
+            workflow_status=wf,
+            sort_order=sort_order,
             attachments=file_models,
         )
         self.session.add(task)
