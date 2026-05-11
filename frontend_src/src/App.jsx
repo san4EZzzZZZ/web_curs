@@ -24,6 +24,7 @@ const initialTaskForm = {
 };
 
 const kanbanStatuses = ["todo", "in_progress", "done"];
+const TASK_COLOR_OPTIONS = ["red", "orange", "yellow", "green", "blue", "purple", "gray"];
 
 function BackgroundShapes() {
   return (
@@ -1111,6 +1112,7 @@ function TasksPage({ token, onLogout }) {
   const [modalTagsDraft, setModalTagsDraft] = useState("");
   const [modalAssigneeEmployeeIds, setModalAssigneeEmployeeIds] = useState([]);
   const [modalProjectId, setModalProjectId] = useState(null);
+  const [editingTaskId, setEditingTaskId] = useState(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [datePickerTarget, setDatePickerTarget] = useState("quick"); // quick | modal
   const [showEmployeePicker, setShowEmployeePicker] = useState(false);
@@ -1170,6 +1172,18 @@ function TasksPage({ token, onLogout }) {
   const [projectEditId, setProjectEditId] = useState(null);
   const [projectMenuId, setProjectMenuId] = useState(null);
   const [toast, setToast] = useState(null); // { message: string }
+  const [labelPresets, setLabelPresets] = useState([]);
+  const [colorPresets, setColorPresets] = useState([]);
+  const [showLabelPresetModal, setShowLabelPresetModal] = useState(false);
+  const [showColorPresetModal, setShowColorPresetModal] = useState(false);
+  const [labelPresetDraft, setLabelPresetDraft] = useState({ id: null, name: "", color: "blue" });
+  const [colorPresetDraft, setColorPresetDraft] = useState({ id: null, name: "", color: "blue" });
+  const [taskMetaError, setTaskMetaError] = useState("");
+  const [showLabelPicker, setShowLabelPicker] = useState(false);
+  const [labelPickerTarget, setLabelPickerTarget] = useState("quick");
+  const [labelPickerAnchor, setLabelPickerAnchor] = useState(null);
+  const [labelPickerDraftNames, setLabelPickerDraftNames] = useState([]);
+  const [quickTagNames, setQuickTagNames] = useState([]);
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -1475,6 +1489,20 @@ function TasksPage({ token, onLogout }) {
     }
   }
 
+  async function loadTaskMeta() {
+    setTaskMetaError("");
+    try {
+      const [labelsData, colorsData] = await Promise.all([
+        authRequest("/task-meta/labels", token, { method: "GET" }),
+        authRequest("/task-meta/colors", token, { method: "GET" }),
+      ]);
+      setLabelPresets(Array.isArray(labelsData) ? labelsData : []);
+      setColorPresets(Array.isArray(colorsData) ? colorsData : []);
+    } catch (err) {
+      setTaskMetaError(err.message);
+    }
+  }
+
   async function loadActiveBoard(boardId) {
     if (!boardId) return;
     setBoardsError("");
@@ -1494,6 +1522,11 @@ function TasksPage({ token, onLogout }) {
 
   useEffect(() => {
     loadProjects();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  useEffect(() => {
+    loadTaskMeta();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
@@ -1767,6 +1800,23 @@ function TasksPage({ token, onLogout }) {
     setShowProjectPicker(true);
   }
 
+  function openLabelPickerFromEvent(target, event) {
+    const rect = event?.currentTarget?.getBoundingClientRect?.();
+    if (rect) {
+      const pickerWidth = 320;
+      const gap = 10;
+      const left = Math.max(12, rect.left - pickerWidth - gap);
+      const top = Math.max(12, rect.top);
+      setLabelPickerAnchor({ left, top });
+    } else {
+      setLabelPickerAnchor({ left: 12, top: 80 });
+    }
+    setLabelPickerTarget(target);
+    const initialNames = target === "modal" ? normalizeTagsInput(modalTagsDraft) : quickTagNames;
+    setLabelPickerDraftNames(initialNames);
+    setShowLabelPicker(true);
+  }
+
   function toggleEmployeeFromPicker(employeeId) {
     const normalizedId = String(employeeId);
     setEmployeePickerDraftIds((prev) => {
@@ -1798,6 +1848,24 @@ function TasksPage({ token, onLogout }) {
     }
     setShowProjectPicker(false);
     setProjectPickerAnchor(null);
+  }
+
+  function toggleLabelFromPicker(name) {
+    const normalized = String(name || "").trim();
+    if (!normalized) return;
+    setLabelPickerDraftNames((prev) => (
+      prev.includes(normalized) ? prev.filter((item) => item !== normalized) : [...prev, normalized]
+    ));
+  }
+
+  function applyLabelPickerSelection() {
+    if (labelPickerTarget === "modal") {
+      setModalTagsDraft(labelPickerDraftNames.join(", "));
+    } else {
+      setQuickTagNames(labelPickerDraftNames);
+    }
+    setShowLabelPicker(false);
+    setLabelPickerAnchor(null);
   }
 
   function applyDatePickerSelection() {
@@ -1895,6 +1963,20 @@ function TasksPage({ token, onLogout }) {
     window.addEventListener("mousedown", onPointerDown);
     return () => window.removeEventListener("mousedown", onPointerDown);
   }, [showProjectPicker]);
+
+  useEffect(() => {
+    if (!showLabelPicker) return undefined;
+
+    function onPointerDown(event) {
+      const target = event.target;
+      if (target?.closest && target.closest(".label-picker")) return;
+      setShowLabelPicker(false);
+      setLabelPickerAnchor(null);
+    }
+
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [showLabelPicker]);
 
   function normalizeTagsInput(value) {
     return String(value || "")
@@ -2189,6 +2271,7 @@ function TasksPage({ token, onLogout }) {
     const assigneeIds = quickAssigneeEmployeeIds
       .map((id) => Number(id))
       .filter((id) => Number.isFinite(id));
+    const tags = quickTagNames.slice(0, 10);
     const assigneeId = assigneeIds[0] ?? null;
     const projectId = quickProjectId ? Number(quickProjectId) : null;
     if (!title) return;
@@ -2207,6 +2290,7 @@ function TasksPage({ token, onLogout }) {
               assignee_employee_id: assigneeId,
               assignee_employee_ids: assigneeIds,
               project_id: projectId,
+              tags,
             }),
           });
         } else {
@@ -2217,6 +2301,7 @@ function TasksPage({ token, onLogout }) {
           formData.append("assignee_employee_id", assigneeId ? String(assigneeId) : "");
           formData.append("assignee_employee_ids", assigneeIds.join(","));
           formData.append("project_id", projectId ? String(projectId) : "");
+          formData.append("tags", tags.join(","));
           await authRequestForm("/tasks/inbox", token, formData, { method: "POST" });
         }
       } else {
@@ -2233,6 +2318,7 @@ function TasksPage({ token, onLogout }) {
             assignee_employee_id: assigneeId,
             assignee_employee_ids: assigneeIds,
             project_id: projectId,
+            tags,
           }),
         });
       }
@@ -2242,6 +2328,7 @@ function TasksPage({ token, onLogout }) {
       setQuickDueDate(null);
       setQuickAssigneeEmployeeIds([]);
       setQuickProjectId(null);
+      setQuickTagNames([]);
       await loadTasks();
     } catch (err) {
       setError(err.message);
@@ -2260,27 +2347,32 @@ function TasksPage({ token, onLogout }) {
       const assigneeId = assigneeIds[0] ?? null;
       const projectId = modalProjectId ? Number(modalProjectId) : null;
       const color = modalColor.trim() || null;
-      if (modalDueDate) {
-        const description = modalDescription.trim();
+      const description = modalDescription.trim() || null;
+      const payload = {
+        title,
+        description,
+        color,
+        due_date: modalDueDate ? normalizeDueDate(modalDueDate) : null,
+        assignee_employee_id: assigneeId,
+        assignee_employee_ids: assigneeIds,
+        project_id: projectId,
+        tags,
+      };
+      if (editingTaskId) {
+        await authRequest(`/tasks/${editingTaskId}`, token, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        setToast({ message: "Задача обновлена" });
+      } else if (modalDueDate) {
         await authRequest("/tasks", token, {
           method: "POST",
-          body: JSON.stringify({
-            title,
-            description: description || null,
-            status: "todo",
-            priority: "medium",
-            due_date: normalizeDueDate(modalDueDate),
-            color,
-            assignee_employee_id: assigneeId,
-            assignee_employee_ids: assigneeIds,
-            project_id: projectId,
-            tags,
-          }),
+          body: JSON.stringify({ ...payload, status: "todo", priority: "medium" }),
         });
       } else {
         const formData = new FormData();
         formData.append("title", title);
-        formData.append("description", modalDescription.trim());
+        formData.append("description", description || "");
         formData.append("color", color || "");
         formData.append("assignee_employee_id", assigneeId ? String(assigneeId) : "");
         formData.append("assignee_employee_ids", assigneeIds.join(","));
@@ -2298,9 +2390,12 @@ function TasksPage({ token, onLogout }) {
       setModalProjectId(null);
       setIsModalColorOpen(false);
       setModalDueDate(null);
+      setEditingTaskId(null);
       setShowCreateModal(false);
       setCurrentSection("tasks");
-      setToast({ message: modalDueDate ? "Задача добавлена с датой" : "Задача добавлена во «Входящие»" });
+      if (!editingTaskId) {
+        setToast({ message: modalDueDate ? "Задача добавлена с датой" : "Задача добавлена во «Входящие»" });
+      }
       await loadTasks();
     } catch (err) {
       setError(err.message);
@@ -2331,6 +2426,24 @@ function TasksPage({ token, onLogout }) {
     } catch (err) {
       setError(err.message);
     }
+  }
+
+  function openEditTaskModal(task) {
+    setEditingTaskId(task.id);
+    setModalTitle(String(task.title || ""));
+    setModalDescription(String(task.description || ""));
+    setModalFiles([]);
+    setModalColor(String(task.color || ""));
+    setModalTagsDraft(Array.isArray(task.tags) ? task.tags.join(", ") : "");
+    setModalAssigneeEmployeeIds(Array.isArray(task.assignee_employee_ids) ? task.assignee_employee_ids.map(String) : []);
+    setModalProjectId(task.project_id ?? null);
+    setModalDueDate(task.due_date ? new Date(task.due_date) : null);
+    setShowCreateModal(true);
+  }
+
+  function closeTaskModal() {
+    setShowCreateModal(false);
+    setEditingTaskId(null);
   }
 
   async function onDropStatus(targetStatus) {
@@ -2458,10 +2571,12 @@ function TasksPage({ token, onLogout }) {
     return () => clearInterval(intervalId);
   }, []);
 
-  const showTimeRail = currentSection !== "calendar" && currentSection !== "team" && currentSection !== "boards";
+  const showTimeRail = currentSection !== "calendar" && currentSection !== "team" && currentSection !== "boards" && currentSection !== "labels";
   const boardTitle = currentSection === "team"
     ? "Сотрудники"
-    : (currentSection === "boards" ? (activeBoard?.name || "Доска") : taskTitle);
+    : (currentSection === "labels"
+      ? "Метки и цвета"
+      : (currentSection === "boards" ? (activeBoard?.name || "Доска") : taskTitle));
 
   const filteredBoardColumns = useMemo(() => {
     const columns = Array.isArray(activeBoard?.columns) ? activeBoard.columns : [];
@@ -2479,6 +2594,7 @@ function TasksPage({ token, onLogout }) {
     });
   }, [activeBoard, boardsSearch, boardsFilter]);
   const modalHeaderTitle = useMemo(() => {
+    if (editingTaskId) return "Изменить задачу";
     const sel = modalDateSelection;
     if (!sel && !modalDueDate) return "Новая задача";
 
@@ -2500,7 +2616,7 @@ function TasksPage({ token, onLogout }) {
       return `Добавить задачу на ${formatDayMonthRu(start)} - ${formatDayMonthRu(end)}`;
     }
     return `Добавить задачу на ${formatDayMonthRu(sel?.date || modalDueDate)}`;
-  }, [modalDateSelection, modalDueDate]);
+  }, [editingTaskId, modalDateSelection, modalDueDate]);
 
   useEffect(() => {
     if (currentSection !== "boards") return;
@@ -2587,6 +2703,100 @@ function TasksPage({ token, onLogout }) {
       setError(err.message);
     } finally {
       setProjectMenuId(null);
+    }
+  }
+
+  function openCreateLabelPresetModal() {
+    setLabelPresetDraft({ id: null, name: "", color: "blue" });
+    setTaskMetaError("");
+    setShowLabelPresetModal(true);
+  }
+
+  function openEditLabelPresetModal(item) {
+    setLabelPresetDraft({ id: item.id, name: item.name, color: item.color || "blue" });
+    setTaskMetaError("");
+    setShowLabelPresetModal(true);
+  }
+
+  function openCreateColorPresetModal() {
+    setColorPresetDraft({ id: null, name: "", color: "blue" });
+    setTaskMetaError("");
+    setShowColorPresetModal(true);
+  }
+
+  function openEditColorPresetModal(item) {
+    setColorPresetDraft({ id: item.id, name: item.name, color: item.color || "blue" });
+    setTaskMetaError("");
+    setShowColorPresetModal(true);
+  }
+
+  async function saveLabelPreset(event) {
+    event.preventDefault();
+    const name = labelPresetDraft.name.trim();
+    if (!name) {
+      setTaskMetaError("Введите название метки");
+      return;
+    }
+    try {
+      if (labelPresetDraft.id) {
+        await authRequest(`/task-meta/labels/${labelPresetDraft.id}`, token, {
+          method: "PATCH",
+          body: JSON.stringify({ name, color: labelPresetDraft.color }),
+        });
+      } else {
+        await authRequest("/task-meta/labels", token, {
+          method: "POST",
+          body: JSON.stringify({ name, color: labelPresetDraft.color }),
+        });
+      }
+      setShowLabelPresetModal(false);
+      await loadTaskMeta();
+    } catch (err) {
+      setTaskMetaError(err.message);
+    }
+  }
+
+  async function saveColorPreset(event) {
+    event.preventDefault();
+    const name = colorPresetDraft.name.trim();
+    if (!name) {
+      setTaskMetaError("Введите название цвета");
+      return;
+    }
+    try {
+      if (colorPresetDraft.id) {
+        await authRequest(`/task-meta/colors/${colorPresetDraft.id}`, token, {
+          method: "PATCH",
+          body: JSON.stringify({ name, color: colorPresetDraft.color }),
+        });
+      } else {
+        await authRequest("/task-meta/colors", token, {
+          method: "POST",
+          body: JSON.stringify({ name, color: colorPresetDraft.color }),
+        });
+      }
+      setShowColorPresetModal(false);
+      await loadTaskMeta();
+    } catch (err) {
+      setTaskMetaError(err.message);
+    }
+  }
+
+  async function deleteLabelPreset(id) {
+    try {
+      await authRequest(`/task-meta/labels/${id}`, token, { method: "DELETE" });
+      await loadTaskMeta();
+    } catch (err) {
+      setTaskMetaError(err.message);
+    }
+  }
+
+  async function deleteColorPreset(id) {
+    try {
+      await authRequest(`/task-meta/colors/${id}`, token, { method: "DELETE" });
+      await loadTaskMeta();
+    } catch (err) {
+      setTaskMetaError(err.message);
     }
   }
 
@@ -2768,6 +2978,7 @@ function TasksPage({ token, onLogout }) {
             setModalTitle("");
             setModalDescription("");
             setModalFiles([]);
+            setEditingTaskId(null);
             setShowCreateModal(true);
           }}
         >
@@ -3056,7 +3267,7 @@ function TasksPage({ token, onLogout }) {
             >
               Просрочено
             </button>
-            <button type="button" className="side-link">Метки и цвета</button>
+            <button type="button" className={`side-link ${currentSection === "labels" ? "side-link-active" : ""}`} onClick={() => setCurrentSection("labels")}>Метки и цвета</button>
           </div>
 
           <div className="side-nav-section">
@@ -3545,7 +3756,7 @@ function TasksPage({ token, onLogout }) {
                   <path d="M4 8h6l2 2h8v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                 </svg>
               </button>
-              <button type="button" className="quick-action-btn" aria-label="Метки" title="Метки" onClick={() => notify("Метки пока не реализованы")}>
+              <button type="button" className={`quick-action-btn date-btn ${quickTagNames.length ? "quick-action-btn-date-active" : ""}`} aria-label="Метки" title="Метки" onClick={(e) => openLabelPickerFromEvent("quick", e)}>
                 <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <path d="M20 13l-7 7-9-9V4h7Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                   <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" />
@@ -3566,7 +3777,21 @@ function TasksPage({ token, onLogout }) {
                 </button>
                 {isQuickColorOpen && (
                   <div className="color-popover" role="dialog" aria-label="Выбор цвета">
-                    {["", "red", "orange", "yellow", "green", "blue", "purple", "gray"].map((value) => (
+                    {colorPresets.map((preset) => (
+                      <button
+                        key={`quick-preset-${preset.id}`}
+                        type="button"
+                        className="color-preset-btn"
+                        onClick={() => {
+                          setQuickColor(preset.color || "");
+                          setIsQuickColorOpen(false);
+                        }}
+                      >
+                        <span className={`task-color-dot task-color-${preset.color}`} aria-hidden="true" />
+                        <span>{preset.name}</span>
+                      </button>
+                    ))}
+                    {["", ...TASK_COLOR_OPTIONS].map((value) => (
                       <button
                         key={value || "none"}
                         type="button"
@@ -3667,9 +3892,7 @@ function TasksPage({ token, onLogout }) {
                         </div>
                       )}
                     </div>
-                    <button type="button" className="quick-action-btn" title="Дата" onClick={() => notify("Редактирование даты задачи пока не реализовано")}>📅</button>
-                    <button type="button" className="quick-action-btn" title="Метки" onClick={() => notify("Метки пока не реализованы")}>🏷</button>
-                    <button type="button" className="quick-action-btn" title="Цвет" onClick={() => notify("Цвета пока не реализованы")}>💧</button>
+                    <button type="button" className="quick-action-btn" title="Изменить задачу" onClick={() => openEditTaskModal(task)}>✎</button>
                     <button type="button" className="quick-action-btn" title="Файлы" onClick={() => notify("Файлы доступны при создании во «Входящие»")}>📎</button>
                   </div>
                 </article>
@@ -3996,6 +4219,45 @@ function TasksPage({ token, onLogout }) {
           </section>
         )}
 
+        {currentSection === "labels" && (
+          <section className="labels-page">
+            <div className="labels-group">
+              <div className="labels-group-head">
+                <h3>Метки</h3>
+                <button type="button" className="boards-add-btn" onClick={openCreateLabelPresetModal}>＋</button>
+              </div>
+              <div className="labels-chip-list">
+                {labelPresets.map((item) => (
+                  <div key={`label-${item.id}`} className="labels-chip-row">
+                    <button type="button" className={`labels-chip task-color-${item.color}`}>🏷 {item.name}</button>
+                    <button type="button" className="labels-icon-btn" onClick={() => openEditLabelPresetModal(item)}>✎</button>
+                    <button type="button" className="labels-icon-btn labels-icon-btn-danger" onClick={() => deleteLabelPreset(item.id)}>🗑</button>
+                  </div>
+                ))}
+                {!labelPresets.length && <p className="empty">Пока нет меток</p>}
+              </div>
+            </div>
+
+            <div className="labels-group">
+              <div className="labels-group-head">
+                <h3>Цвета</h3>
+                <button type="button" className="boards-add-btn" onClick={openCreateColorPresetModal}>＋</button>
+              </div>
+              <div className="labels-chip-list">
+                {colorPresets.map((item) => (
+                  <div key={`color-${item.id}`} className="labels-chip-row labels-chip-row-wide">
+                    <button type="button" className={`labels-chip task-color-${item.color}`}>🩸 {item.name}</button>
+                    <button type="button" className="labels-icon-btn" onClick={() => openEditColorPresetModal(item)}>✎</button>
+                    <button type="button" className="labels-icon-btn labels-icon-btn-danger" onClick={() => deleteColorPreset(item.id)}>🗑</button>
+                  </div>
+                ))}
+                {!colorPresets.length && <p className="empty">Пока нет цветов</p>}
+              </div>
+            </div>
+            {taskMetaError && <p className="error auth-error">{taskMetaError}</p>}
+          </section>
+        )}
+
         {currentSection === "tasks_legacy" && (!tasks.length ? (
           <section className="empty-main">
             <div className="empty-blob">📅</div>
@@ -4136,11 +4398,11 @@ function TasksPage({ token, onLogout }) {
       )}
 
       {showCreateModal && (
-        <div className="task-modal-overlay" onClick={() => setShowCreateModal(false)}>
+        <div className="task-modal-overlay" onClick={closeTaskModal}>
           <section className="task-modal" onClick={(event) => event.stopPropagation()}>
             <header className="task-modal-head">
               <p>{modalHeaderTitle}</p>
-              <button type="button" className="task-modal-close" onClick={() => setShowCreateModal(false)}>
+              <button type="button" className="task-modal-close" onClick={closeTaskModal}>
                 ✕
               </button>
             </header>
@@ -4307,7 +4569,7 @@ function TasksPage({ token, onLogout }) {
                         <path d="M4 8h6l2 2h8v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                       </svg>
                     </button>
-                    <button type="button" className="task-modal-side-btn quick-action-btn" aria-label="Метки" title="Метки" onClick={() => notify("Метки пока не реализованы")}>
+                    <button type="button" className={`task-modal-side-btn quick-action-btn date-btn ${normalizeTagsInput(modalTagsDraft).length ? "quick-action-btn-date-active" : ""}`} aria-label="Метки" title="Метки" onClick={(e) => openLabelPickerFromEvent("modal", e)}>
                       <svg className="quick-action-svg" viewBox="0 0 24 24" role="img" aria-hidden="true">
                         <path d="M20 13l-7 7-9-9V4h7Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                         <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" />
@@ -4328,7 +4590,21 @@ function TasksPage({ token, onLogout }) {
                       </button>
                       {isModalColorOpen && (
                         <div className="color-popover" role="dialog" aria-label="Выбор цвета">
-                          {["", "red", "orange", "yellow", "green", "blue", "purple", "gray"].map((value) => (
+                          {colorPresets.map((preset) => (
+                            <button
+                              key={`modal-preset-${preset.id}`}
+                              type="button"
+                              className="color-preset-btn"
+                              onClick={() => {
+                                setModalColor(preset.color || "");
+                                setIsModalColorOpen(false);
+                              }}
+                            >
+                              <span className={`task-color-dot task-color-${preset.color}`} aria-hidden="true" />
+                              <span>{preset.name}</span>
+                            </button>
+                          ))}
+                          {["", ...TASK_COLOR_OPTIONS].map((value) => (
                             <button
                               key={value || "none"}
                               type="button"
@@ -4347,7 +4623,7 @@ function TasksPage({ token, onLogout }) {
                 </>
 
                 <div className="task-modal-actions">
-                  <button type="button" className="task-modal-btn task-modal-cancel" onClick={() => setShowCreateModal(false)}>
+                  <button type="button" className="task-modal-btn task-modal-cancel" onClick={closeTaskModal}>
                     ✕
                   </button>
                   <button
@@ -4675,6 +4951,111 @@ function TasksPage({ token, onLogout }) {
                 Сохранить
               </button>
             </div>
+          </section>
+        </div>
+      )}
+
+      {showLabelPicker && (
+        <div
+          className="date-picker-popover"
+          style={labelPickerAnchor ? { top: `${labelPickerAnchor.top}px`, left: `${labelPickerAnchor.left}px` } : undefined}
+        >
+          <section className="label-picker">
+            <div className="employee-picker-head">
+              <p>Метки</p>
+              <button type="button" className="employee-picker-clear" onClick={() => setLabelPickerDraftNames([])}>
+                Сбросить
+              </button>
+            </div>
+            <div className="employee-picker-list">
+              {labelPresets.map((item) => {
+                const isSelected = labelPickerDraftNames.includes(item.name);
+                return (
+                  <button
+                    key={`label-pick-${item.id}`}
+                    type="button"
+                    className={`employee-picker-item ${isSelected ? "employee-picker-item-selected" : ""}`}
+                    onClick={() => toggleLabelFromPicker(item.name)}
+                  >
+                    <span className={`task-tag-chip task-color-${item.color}`}>#{item.name}</span>
+                  </button>
+                );
+              })}
+              {!labelPresets.length && <p className="employee-picker-empty">Нет сохраненных меток</p>}
+            </div>
+            <div className="employee-picker-actions">
+              <button type="button" className="date-picker-save" onClick={applyLabelPickerSelection}>
+                Сохранить
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {showLabelPresetModal && (
+        <div className="task-modal-overlay" onClick={() => setShowLabelPresetModal(false)}>
+          <section className="department-modal" onClick={(event) => event.stopPropagation()}>
+            <header className="department-modal-head">
+              <p>{labelPresetDraft.id ? "Изменить метку" : "Новая метка"}</p>
+              <button type="button" className="task-modal-close" onClick={() => setShowLabelPresetModal(false)}>✕</button>
+            </header>
+            <form className="department-modal-body" onSubmit={saveLabelPreset}>
+              <label className="department-modal-field">
+                <input
+                  type="text"
+                  placeholder="Название метки"
+                  value={labelPresetDraft.name}
+                  onChange={(event) => setLabelPresetDraft((prev) => ({ ...prev, name: event.target.value }))}
+                />
+              </label>
+              <div className="task-color-row">
+                {TASK_COLOR_OPTIONS.map((value) => (
+                  <button
+                    key={`label-color-${value}`}
+                    type="button"
+                    className={`task-color-swatch task-color-${value} ${labelPresetDraft.color === value ? "task-color-swatch-active" : ""}`}
+                    onClick={() => setLabelPresetDraft((prev) => ({ ...prev, color: value }))}
+                  />
+                ))}
+              </div>
+              <div className="department-modal-actions">
+                <button type="submit" className="btn btn-accent btn-continue">Сохранить</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {showColorPresetModal && (
+        <div className="task-modal-overlay" onClick={() => setShowColorPresetModal(false)}>
+          <section className="department-modal" onClick={(event) => event.stopPropagation()}>
+            <header className="department-modal-head">
+              <p>{colorPresetDraft.id ? "Изменить цвет" : "Новый цвет"}</p>
+              <button type="button" className="task-modal-close" onClick={() => setShowColorPresetModal(false)}>✕</button>
+            </header>
+            <form className="department-modal-body" onSubmit={saveColorPreset}>
+              <label className="department-modal-field">
+                <input
+                  type="text"
+                  placeholder="Название цвета"
+                  value={colorPresetDraft.name}
+                  onChange={(event) => setColorPresetDraft((prev) => ({ ...prev, name: event.target.value }))}
+                />
+              </label>
+              <div className="task-color-row">
+                {TASK_COLOR_OPTIONS.map((value) => (
+                  <button
+                    key={`preset-color-${value}`}
+                    type="button"
+                    className={`task-color-swatch task-color-${value} ${colorPresetDraft.color === value ? "task-color-swatch-active" : ""}`}
+                    onClick={() => setColorPresetDraft((prev) => ({ ...prev, color: value }))}
+                  />
+                ))}
+              </div>
+              <div className="department-modal-actions">
+                <button type="submit" className="btn btn-accent btn-continue">Сохранить</button>
+              </div>
+            </form>
           </section>
         </div>
       )}

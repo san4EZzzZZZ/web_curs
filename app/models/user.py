@@ -34,3 +34,13 @@ class User(Base):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+    task_label_presets: Mapped[list["TaskLabelPreset"]] = relationship(
+        back_populates="owner",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    task_color_presets: Mapped[list["TaskColorPreset"]] = relationship(
+        back_populates="owner",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )

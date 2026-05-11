@@ -1476,6 +1476,99 @@ textarea {
   justify-content: flex-end;
 }
 
+.labels-page {
+  margin-top: 12px;
+  display: grid;
+  gap: 18px;
+}
+
+.labels-group {
+  display: grid;
+  gap: 10px;
+}
+
+.labels-group-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.labels-group-head h3 {
+  margin: 0;
+  font-size: 1.7rem;
+  font-family: "Space Grotesk", sans-serif;
+}
+
+.labels-chip-list {
+  display: grid;
+  gap: 8px;
+}
+
+.labels-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.labels-chip-row-wide {
+  padding-right: 8px;
+}
+
+.labels-chip {
+  border: 0;
+  border-radius: 10px;
+  color: #fff;
+  font-weight: 800;
+  padding: 6px 12px;
+}
+
+.labels-icon-btn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f1e9dc;
+  color: #6e6659;
+  cursor: pointer;
+}
+
+.labels-icon-btn:hover {
+  background: #e8dfcf;
+}
+
+.labels-icon-btn-danger {
+  color: var(--danger);
+}
+
+.label-picker {
+  width: min(320px, calc(100vw - 28px));
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  padding: 14px;
+  color: var(--ink);
+}
+
+.color-preset-btn {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fffaf2;
+  color: var(--ink);
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.color-preset-btn:hover {
+  background: #f6efe3;
+}
+
 .calendar-side-modes {
   display: grid;
   gap: 6px;

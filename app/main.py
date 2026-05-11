@@ -20,6 +20,8 @@ from app.models import (
     Task,
     TaskAssignee,
     TaskFile,
+    TaskColorPreset,
+    TaskLabelPreset,
     User,
 )
 

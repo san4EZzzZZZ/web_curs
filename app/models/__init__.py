@@ -12,6 +12,7 @@ from app.models.board_card import BoardCard
 from app.models.task_tag import TaskTag, TaskTagLink
 from app.models.task_assignee import TaskAssignee
 from app.models.project import Project
+from app.models.task_meta import TaskColorPreset, TaskLabelPreset
 
 __all__ = [
     "User",
@@ -29,4 +30,6 @@ __all__ = [
     "TaskTagLink",
     "TaskAssignee",
     "Project",
+    "TaskLabelPreset",
+    "TaskColorPreset",
 ]
