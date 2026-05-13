@@ -139,3 +139,10 @@ npm run dev
 ## Run Backend
 
 - `python -m uvicorn app.main:app --reload`
+
+## Optional: PHP backend (parallel)
+
+В репозитории есть экспериментальная PHP-реализация API (без фреймворков) в `php_backend/`.
+
+- Запуск: `php -S 127.0.0.1:8001 -t php_backend/public`
+- Документация: `php_backend/README.md`
