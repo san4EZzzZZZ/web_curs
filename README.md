@@ -1,55 +1,53 @@
-Ticklt — Умный таск-менеджер
+Ticklt — таск‑менеджер (PHP + React)
 
-Крутой, практичный и готовый к разработке таск‑менеджер с бэкендом на FastAPI и фронтендом на React + Vite. Проект ориентирован на управление досками, задачами, проектами и сотрудниками в корпоративной среде.
+Проект: фронтенд на React + Vite (`frontend_src/`) и бэкенд на чистом PHP 8.1+ без фреймворков (`php_backend/`).
+Бэкенд работает через PDO и поддерживает SQLite и Postgres.
 
-**Ключевая идея:** быстрый старт для разработки: чистая архитектура, разделение API/Frontend и готовые модели для boards, tasks, projects, employees и departments.
+## Возможности
+- Канбан‑доски (boards/columns/cards)
+- Задачи, проекты, отделы и сотрудники
+- Теги, пресеты цветов/лейблов, вложения к задачам
+- Аутентификация, инвайты, сброс пароля
 
-**Особенности:**
-- Канбан-доски с карточками и колонками
-- Задачи с метаданными, тегами и прикреплёнными файлами
-- Проекты и отделы, учёт сотрудников и распределение задач
-- Аутентификация, приглашения и сброс пароля
-- REST API (версияed under /api/v1) + автодокументация
+## Требования
+- PHP 8.1+
+  - для SQLite: `pdo_sqlite`
+  - для Postgres: `pdo_pgsql` + `pgsql`
+- Node.js 18+ (для фронтенда)
+- Postgres (если используешь `DATABASE_URL` с postgres)
 
-**Технологии**
-- Backend: Python, FastAPI, SQLAlchemy (модели в models/)
-- Frontend: React + Vite (папка frontend_src/)
-- Хранилище файлов: storage/task_files/
+## Быстрый старт
 
-**Быстрый старт (для разработки)**
+### 1) Настрой `.env`
+Смотри `.env.example`. Ключевые переменные:
 
-Требования:
-- Python 3.10+
-- Node.js 16+
+```env
+DATABASE_URL=postgresql://user:pass@127.0.0.1:5432/task_db
+SECRET_KEY=change_me
+RESET_TOKEN_SECRET=change_me_reset
+DEBUG=true
+CORS_ORIGIN=http://localhost:5173
+APP_BASE_URL=http://127.0.0.1:8000
+```
 
-1) Настройка бэкенда
+`DATABASE_URL` поддерживает:
+- Postgres: `postgres://...`, `postgresql://...`, а также варианты вида `postgresql+asyncpg://...` (префикс после `+` игнорируется)
+- SQLite: `sqlite:///./path/to.db` или `sqlite:./path/to.db`
+
+### 2) Запусти бэкенд (PHP)
+Windows (рекомендуется — включает расширения Postgres через локальный ini):
+
+```powershell
+.\scripts\start-php.ps1 -ServerHost 127.0.0.1 -ServerPort 8000
+```
+
+Либо напрямую:
 
 ```bash
-python -m venv .venv
-# Windows
-.venv\Scripts\activate
-# Unix
-source .venv/bin/activate
-pip install -r requirements.txt
+php -S 127.0.0.1:8000 -t php_backend/public
 ```
 
-Создайте файл окружения .env (пример переменных):
-
-```
-DATABASE_URL=sqlite:///./dev.db
-SECRET_KEY=your-secret-key
-DEBUG=True
-```
-
-Запуск серверной части (разработка):
-
-```bash
-python -m uvicorn app.main:app --reload
-```
-
-После старта API будет доступен на http://127.0.0.1:8000 и автодокументация на http://127.0.0.1:8000/docs.
-
-2) Настройка фронтенда
+### 3) Запусти фронтенд
 
 ```bash
 cd frontend_src
@@ -57,92 +55,43 @@ npm install
 npm run dev
 ```
 
-Фронтенд по умолчанию поднимется на http://localhost:5173 (конфиг Vite).
+По умолчанию: `http://localhost:5173`.
 
-**Структура репозитория (кратко)**
-- app/ — точка входа и API (маршруты в app/api/v1/)
-- models/ — SQLAlchemy модели
-- schemas/ — Pydantic схемы для запросов/ответов
-- services/ — бизнес‑логика
-- db/ — подключение к БД
-- frontend_src/ — исходники React + Vite
+## База данных
+Схема создаётся автоматически при старте бэкенда (см. `php_backend/src/Db.php`).
+Основные таблицы (Postgres/SQLite): `users`, `projects`, `tasks`, `boards`, `employees`, `departments`, теги, вложения, токены.
 
-**Советы разработчику**
-- Добавьте requirements.txt или pyproject.toml для удобной установки зависимостей.
-- Если используете Postgres — обновите DATABASE_URL и выполните миграции (Alembic можно добавить быстро).
-- Для локальной отладки используйте SQLite (уже поддержано через простую строку подключения).
+## Скрипты обслуживания
 
-**Contributing**
-Открыты PR и issues. Перед PR убедитесь, что новые зависимости добавлены в requirements.txt и код форматирован.
+### Бэкап БД
+`scripts/backup-db.ps1` читает `DATABASE_URL` из `.env` и делает бэкап:
+- SQLite: копирование файла
+- Postgres: `pg_dump` (по умолчанию два формата — `.sql` и `.dump`)
 
-**License & Contact**
-Используйте подходящую лицензию для вашего проекта. Вопросы и предложения — создавайте issue или пишите в репо.
-
-# Task Management System (FastAPI + React)
-
-## Project Tree
-
-```text
-.
-├── app
-│   ├── api
-│   │   ├── deps.py
-│   │   └── v1
-│   │       ├── endpoints
-│   │       │   ├── auth.py
-│   │       │   └── tasks.py
-│   │       └── router.py
-│   ├── core
-│   │   ├── config.py
-│   │   └── security.py
-│   ├── db
-│   │   └── database.py
-│   ├── frontend
-│   │   ├── assets
-│   │   └── index.html
-│   ├── models
-│   │   ├── task.py
-│   │   └── user.py
-│   ├── schemas
-│   │   ├── auth.py
-│   │   └── task.py
-│   ├── services
-│   │   ├── auth_service.py
-│   │   └── task_service.py
-│   └── main.py
-├── frontend_src
-│   ├── src
-│   │   ├── App.jsx
-│   │   ├── main.jsx
-│   │   └── styles.css
-│   ├── package.json
-│   └── vite.config.js
-└── README.md
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\backup-db.ps1 -Format both
 ```
 
-## Auth API
+### Очистка “лишних” таблиц в Postgres
+`scripts/cleanup-db.ps1` удаляет таблицы из `public`, которых нет в текущей схеме `php_backend/src/Db.php`.
 
-- `POST /auth/register` -> creates user + returns JWT
-- `POST /auth/login` -> validates credentials + returns JWT
+Dry‑run:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\cleanup-db.ps1 -DryRun
+```
 
-## Frontend
+Применить:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\cleanup-db.ps1
+```
 
-- Separate pages without reloads (SPA routing):
-  - `/login`
-  - `/register`
-  - `/tasks`
-- Build frontend:
-  - `cd frontend_src`
-  - `npm install`
-  - `npm run build`
-
-## Run Backend
-
-- `python -m uvicorn app.main:app --reload`
-
-## Optional: PHP backend (parallel)
-
-В репозитории есть экспериментальная PHP-реализация API (без фреймворков) в `php_backend/`.
-
-- Запуск: `php -S 127.0.0.1:8001 -t php_backend/public`
-- Документация: `php_backend/README.md`
+## Структура репозитория
+```text
+.
+├── frontend_src/        # React + Vite
+├── php_backend/         # PHP API
+├── scripts/             # утилиты (старт/бэкап/очистка)
+├── backups/             # дампы БД (локально)
+├── .env.example
+└── README.md
+```

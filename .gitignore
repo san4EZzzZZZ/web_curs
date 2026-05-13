@@ -33,6 +33,11 @@ ENV/
 *.sqlite
 *.sqlite3
 
+# Database dumps / backups
+backups/
+*.dump
+*.sql
+
 # Node / frontend
 node_modules/
 npm-debug.log*
