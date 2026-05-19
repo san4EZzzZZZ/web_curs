@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Ticklt",
+    "slug": "ticklt",
+    "scheme": "ticklt",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "assetBundlePatterns": ["**/*"],
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#101318"
+      }
+    },
+    "extra": {
+      "apiBaseUrl": "${EXPO_PUBLIC_API_BASE_URL}",
+      "webBaseUrl": "${EXPO_PUBLIC_WEB_BASE_URL}"
+    }
+  }
+}
