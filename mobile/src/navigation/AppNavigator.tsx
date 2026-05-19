@@ -2,7 +2,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
 import { LoginScreen } from "../screens/LoginScreen";
 import { RegisterScreen } from "../screens/RegisterScreen";
-import { TasksScreen } from "../screens/TasksScreen";
+import { AppDrawer } from "./AppDrawer";
 
 export type AuthContext = {
   token: string;
@@ -13,7 +13,7 @@ export type AuthContext = {
 export type RootStackParamList = {
   Login: undefined;
   Register: { email?: string } | undefined;
-  Tasks: undefined;
+  App: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -28,8 +28,8 @@ export function AppNavigator({ auth }: { auth: AuthContext }) {
       }}
     >
       {auth.token ? (
-        <Stack.Screen name="Tasks" options={{ title: "Ticklt" }}>
-          {() => <TasksScreen auth={auth} />}
+        <Stack.Screen name="App" options={{ headerShown: false }}>
+          {() => <AppDrawer auth={auth} />}
         </Stack.Screen>
       ) : (
         <>

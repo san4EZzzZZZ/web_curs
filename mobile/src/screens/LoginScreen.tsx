@@ -7,7 +7,7 @@ import { IconInput } from "../ui/IconInput";
 import { buttonStyles } from "../ui/buttons";
 import { EyeIcon, EyeOffIcon, LockIcon, MailIcon } from "../ui/icons";
 import { fonts } from "../ui/typography";
-import { isValidEmail } from "../utils/validators";
+import { isValidEmail, removeCyrillic } from "../utils/validators";
 
 type TokenResponse = {
   access_token: string;
@@ -83,7 +83,7 @@ export function LoginScreen({
         <IconInput
           icon={<MailIcon />}
           value={email}
-          onChangeText={setEmail}
+          onChangeText={(v) => setEmail(removeCyrillic(v))}
           placeholder="Адрес электронной почты"
           keyboardType="email-address"
           onClear={() => setEmail("")}
@@ -109,7 +109,7 @@ export function LoginScreen({
       <IconInput
         icon={<LockIcon />}
         value={password}
-        onChangeText={setPassword}
+        onChangeText={(v) => setPassword(removeCyrillic(v))}
         placeholder="Пароль*"
         secureTextEntry={!showPassword}
         error={!!error}

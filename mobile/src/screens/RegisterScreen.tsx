@@ -7,6 +7,7 @@ import { IconInput } from "../ui/IconInput";
 import { buttonStyles } from "../ui/buttons";
 import { EyeIcon, EyeOffIcon, LockIcon, MailIcon, UserIcon } from "../ui/icons";
 import { fonts } from "../ui/typography";
+import { removeCyrillic } from "../utils/validators";
 
 type TokenResponse = {
   access_token: string;
@@ -75,13 +76,23 @@ export function RegisterScreen({
       showBack
       onBack={onGoLogin}
     >
-      <IconInput icon={<MailIcon />} value={email} onChangeText={setEmail} placeholder="Адрес электронной почты" keyboardType="email-address" disabled={emailDisabled} />
+      <IconInput
+        icon={<MailIcon />}
+        value={email}
+        onChangeText={(v) => setEmail(removeCyrillic(v))}
+        placeholder="Адрес электронной почты"
+        keyboardType="email-address"
+        disabled={emailDisabled}
+      />
       <IconInput icon={<UserIcon />} value={fullName} onChangeText={(v) => { setFullName(v); if (nameError) setNameError(""); }} placeholder="Полное имя*" error={!!nameError} />
       {!!nameError && <Text style={[styles.authError, styles.nameError]}>{nameError}</Text>}
       <IconInput
         icon={<LockIcon />}
         value={password}
-        onChangeText={(v) => { setPassword(v); if (passwordError) setPasswordError(""); }}
+        onChangeText={(v) => {
+          setPassword(removeCyrillic(v));
+          if (passwordError) setPasswordError("");
+        }}
         placeholder="Пароль*"
         secureTextEntry={!showPassword}
         error={!!passwordError}
