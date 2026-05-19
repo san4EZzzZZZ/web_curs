@@ -36,7 +36,7 @@ pip install -r requirements.txt
 Создайте файл окружения .env (пример переменных):
 
 ```
-DATABASE_URL=sqlite:///./dev.db
+DATABASE_URL=sqlite+aiosqlite:///./dev.db
 SECRET_KEY=your-secret-key
 DEBUG=True
 ```
@@ -59,6 +59,13 @@ npm run dev
 
 Фронтенд по умолчанию поднимется на http://localhost:5173 (конфиг Vite).
 
+Сборка фронтенда в папку, которую раздаёт backend (`app/frontend/`):
+
+```bash
+cd frontend_src
+npm run build
+```
+
 **Структура репозитория (кратко)**
 - app/ — точка входа и API (маршруты в app/api/v1/)
 - models/ — SQLAlchemy модели
@@ -66,6 +73,7 @@ npm run dev
 - services/ — бизнес‑логика
 - db/ — подключение к БД
 - frontend_src/ — исходники React + Vite
+- mobile/ — мобильное приложение (React Native / Expo)
 
 **Советы разработчику**
 - Добавьте requirements.txt или pyproject.toml для удобной установки зависимостей.
@@ -139,3 +147,41 @@ npm run dev
 ## Run Backend
 
 - `python -m uvicorn app.main:app --reload`
+
+Если у вас нет Postgres, используйте SQLite:
+- в `.env` выставьте `DATABASE_URL=sqlite+aiosqlite:///./dev.db`
+
+## Mobile (React Native / Expo)
+
+Мобильное приложение лежит в `mobile/` и использует существующий API (`/auth/*`, `/tasks/*`). Перенос интерфейса на нативные экраны делается поэтапно (сначала Auth + базовые Tasks).
+
+### Запуск
+
+1) Запустите backend:
+
+```bash
+cd frontend_src
+npm install
+npm run build
+cd ..
+
+python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+2) Запуск mobile:
+
+```bash
+cd mobile
+npm install
+
+# Укажите адрес API, доступный с устройства/эмулятора
+# Примеры:
+# - Android Emulator: http://10.0.2.2:8000
+# - iOS Simulator:    http://localhost:8000
+# - Реальный телефон: http://<IP-вашего-ПК-в-сети>:8000
+$env:EXPO_PUBLIC_API_BASE_URL="http://10.0.2.2:8000"
+
+npm start
+```
+
+После запуска доступны экраны: Login / Register / Tasks (список, создание, отметка done, удаление).
