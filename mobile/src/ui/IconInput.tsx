@@ -1,5 +1,6 @@
 import { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { fonts } from "./typography";
 
 type Props = {
   icon: ReactNode;
@@ -77,7 +78,7 @@ const styles = StyleSheet.create({
   iconText: {
     color: "#5F584D",
     fontSize: 16,
-    fontWeight: "700",
+    fontFamily: fonts.body.bold,
   },
   input: {
     flex: 1,
@@ -85,9 +86,11 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingRight: 26,
     fontSize: 15,
+    fontFamily: fonts.body.black,
   },
   inputDisabled: {
     color: "#5F584D",
+    fontFamily: fonts.body.bold,
   },
   clear: {
     position: "absolute",
@@ -104,6 +107,6 @@ const styles = StyleSheet.create({
     color: "#5F584D",
     fontSize: 26,
     lineHeight: 26,
+    fontFamily: fonts.body.black,
   },
 });
-

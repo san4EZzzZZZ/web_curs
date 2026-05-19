@@ -2,6 +2,7 @@ import { SvgXml } from "react-native-svg";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { mailruSvg, vkSvg, yandexSvg } from "../assets/socialSvgs";
+import { fonts } from "./typography";
 
 function SocialButton({ label, svg, svgSize }: { label: string; svg: string; svgSize: number }) {
   return (
@@ -51,7 +52,6 @@ const styles = StyleSheet.create({
   },
   text: {
     color: "#191510",
-    fontWeight: "800",
+    fontFamily: fonts.body.bold,
   },
 });
-

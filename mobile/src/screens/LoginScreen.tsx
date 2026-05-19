@@ -5,6 +5,9 @@ import { apiRequest } from "../api/client";
 import { AuthLayout } from "../ui/AuthLayout";
 import { IconInput } from "../ui/IconInput";
 import { buttonStyles } from "../ui/buttons";
+import { EyeIcon, EyeOffIcon, LockIcon, MailIcon } from "../ui/icons";
+import { fonts } from "../ui/typography";
+import { isValidEmail } from "../utils/validators";
 
 type TokenResponse = {
   access_token: string;
@@ -37,6 +40,10 @@ export function LoginScreen({
       if (step === "email") {
         if (!email.trim()) {
           setError("Введите email");
+          return;
+        }
+        if (!isValidEmail(email)) {
+          setError("Некорректный email");
           return;
         }
         const check = await apiRequest<{ exists: boolean }>("/auth/check-email", {
@@ -73,7 +80,15 @@ export function LoginScreen({
         title="Введите адрес электронной почты"
         subtitle="Вы будете перенаправлены на экран входа, если у вас уже есть аккаунт, или на экран регистрации, если вы новый пользователь."
       >
-        <IconInput icon="✉" value={email} onChangeText={setEmail} placeholder="Адрес электронной почты" keyboardType="email-address" onClear={() => setEmail("")} error={!!error} />
+        <IconInput
+          icon={<MailIcon />}
+          value={email}
+          onChangeText={setEmail}
+          placeholder="Адрес электронной почты"
+          keyboardType="email-address"
+          onClear={() => setEmail("")}
+          error={!!error}
+        />
         {!!error && <Text style={styles.authError}>{error}</Text>}
         <Pressable style={[buttonStyles.btn, buttonStyles.primary, busy && buttonStyles.disabled]} onPress={onSubmit} disabled={busy}>
           <Text style={buttonStyles.textPrimary}>Продолжить</Text>
@@ -90,9 +105,9 @@ export function LoginScreen({
       showBack
       onBack={() => setStep("email")}
     >
-      <IconInput icon="✉" value={email} disabled />
+      <IconInput icon={<MailIcon />} value={email} disabled />
       <IconInput
-        icon="🔒"
+        icon={<LockIcon />}
         value={password}
         onChangeText={setPassword}
         placeholder="Пароль*"
@@ -100,7 +115,7 @@ export function LoginScreen({
         error={!!error}
         right={
           <Pressable onPress={() => setShowPassword((v) => !v)} style={styles.eyeBtn}>
-            <Text style={styles.eyeText}>{showPassword ? "👁" : "🙈"}</Text>
+            {showPassword ? <EyeIcon /> : <EyeOffIcon />}
           </Pressable>
         }
       />
@@ -120,21 +135,17 @@ const styles = StyleSheet.create({
     marginTop: -8,
     color: "#FF3B57",
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: fonts.body.bold,
   },
   eyeBtn: {
     paddingHorizontal: 8,
     paddingVertical: 8,
-  },
-  eyeText: {
-    color: "#5F584D",
-    fontWeight: "800",
   },
   forgot: {
     textAlign: "center",
     marginTop: 18,
     color: "#5F584D",
     fontSize: 13,
-    fontWeight: "700",
+    fontFamily: fonts.body.bold,
   },
 });

@@ -1,4 +1,5 @@
 import { getApiBaseUrl } from "./config";
+import { formatApiError } from "./errors";
 
 export type ApiError = {
   detail?: unknown;
@@ -23,19 +24,23 @@ export async function apiRequest<T>(
     ...(options.headers || {}),
   };
 
-  const response = await fetch(url, {
-    method: options.method || "GET",
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: options.method || "GET",
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+  } catch (err: any) {
+    const msg = String(err?.message || "Network request failed");
+    throw new Error(`${msg}. URL: ${url}`);
+  }
 
   const payload = (await response.json().catch(() => ({}))) as any;
   if (!response.ok) {
     const detail = payload?.detail ?? `HTTP ${response.status}`;
-    const message = typeof detail === "string" ? detail : JSON.stringify(detail);
-    throw new Error(message);
+    throw new Error(formatApiError(detail));
   }
 
   return payload as T;
 }
-

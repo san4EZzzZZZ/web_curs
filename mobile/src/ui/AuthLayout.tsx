@@ -3,6 +3,7 @@ import { ReactNode } from "react";
 import { Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { SocialButtons } from "./SocialButtons";
+import { fonts } from "./typography";
 
 type Props = {
   title: string;
@@ -165,7 +166,7 @@ const styles = StyleSheet.create({
   brandText: {
     color: "#191510",
     fontSize: 28,
-    fontWeight: "800",
+    fontFamily: fonts.display.bold,
     letterSpacing: -0.2,
   },
   panel: {
@@ -184,7 +185,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     color: "#191510",
     fontSize: 22,
-    fontWeight: "900",
+    fontFamily: fonts.display.bold,
     marginTop: 6,
   },
   subtitle: {
@@ -194,6 +195,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
     marginBottom: 20,
     lineHeight: 22,
+    fontFamily: fonts.body.regular,
   },
   form: {
     gap: 12,
@@ -212,16 +214,17 @@ const styles = StyleSheet.create({
   },
   dividerText: {
     color: "#5F584D",
-    fontWeight: "800",
+    fontFamily: fonts.body.bold,
   },
   legal: {
     textAlign: "center",
     color: "#5F584D",
     lineHeight: 20,
+    fontFamily: fonts.body.semibold,
   },
   legalLink: {
     color: "#1057FF",
-    fontWeight: "900",
+    fontFamily: fonts.body.black,
   },
   backWrap: {
     position: "absolute",
@@ -242,8 +245,7 @@ const styles = StyleSheet.create({
   backIcon: {
     color: "#191510",
     fontSize: 24,
-    fontWeight: "900",
+    fontFamily: fonts.body.black,
     marginTop: -2,
   },
 });
-

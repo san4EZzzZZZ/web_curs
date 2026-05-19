@@ -2,6 +2,14 @@ import { NavigationContainer } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, SafeAreaView, StyleSheet, View } from "react-native";
+import { useFonts } from "expo-font";
+import {
+  Manrope_400Regular,
+  Manrope_600SemiBold,
+  Manrope_700Bold,
+  Manrope_800ExtraBold,
+} from "@expo-google-fonts/manrope";
+import { SpaceGrotesk_700Bold, SpaceGrotesk_600SemiBold } from "@expo-google-fonts/space-grotesk";
 
 import { AppNavigator } from "./src/navigation/AppNavigator";
 import { getToken, setToken } from "./src/storage/token";
@@ -9,6 +17,15 @@ import { getToken, setToken } from "./src/storage/token";
 export default function App() {
   const [booting, setBooting] = useState(true);
   const [token, setTokenState] = useState<string>("");
+
+  const [fontsLoaded] = useFonts({
+    Manrope_400Regular,
+    Manrope_600SemiBold,
+    Manrope_700Bold,
+    Manrope_800ExtraBold,
+    SpaceGrotesk_600SemiBold,
+    SpaceGrotesk_700Bold,
+  });
 
   useEffect(() => {
     let alive = true;
@@ -38,7 +55,7 @@ export default function App() {
     [token]
   );
 
-  if (booting) {
+  if (booting || !fontsLoaded) {
     return (
       <SafeAreaView style={styles.boot}>
         <ActivityIndicator size="large" color="#E7EEF8" />

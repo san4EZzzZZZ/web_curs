@@ -1,4 +1,5 @@
 import { StyleSheet } from "react-native";
+import { fonts } from "./typography";
 
 export const buttonStyles = StyleSheet.create({
   btn: {
@@ -14,10 +15,9 @@ export const buttonStyles = StyleSheet.create({
   },
   textPrimary: {
     color: "#FFFFFF",
-    fontWeight: "800",
+    fontFamily: fonts.body.bold,
   },
   disabled: {
     opacity: 0.55,
   },
 });
-

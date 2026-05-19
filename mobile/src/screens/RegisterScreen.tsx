@@ -5,7 +5,8 @@ import { apiRequest } from "../api/client";
 import { AuthLayout } from "../ui/AuthLayout";
 import { IconInput } from "../ui/IconInput";
 import { buttonStyles } from "../ui/buttons";
-import { LockIcon, UserIcon } from "../ui/icons";
+import { EyeIcon, EyeOffIcon, LockIcon, MailIcon, UserIcon } from "../ui/icons";
+import { fonts } from "../ui/typography";
 
 type TokenResponse = {
   access_token: string;
@@ -74,7 +75,7 @@ export function RegisterScreen({
       showBack
       onBack={onGoLogin}
     >
-      <IconInput icon="✉" value={email} onChangeText={setEmail} placeholder="Адрес электронной почты" keyboardType="email-address" disabled={emailDisabled} />
+      <IconInput icon={<MailIcon />} value={email} onChangeText={setEmail} placeholder="Адрес электронной почты" keyboardType="email-address" disabled={emailDisabled} />
       <IconInput icon={<UserIcon />} value={fullName} onChangeText={(v) => { setFullName(v); if (nameError) setNameError(""); }} placeholder="Полное имя*" error={!!nameError} />
       {!!nameError && <Text style={[styles.authError, styles.nameError]}>{nameError}</Text>}
       <IconInput
@@ -86,7 +87,7 @@ export function RegisterScreen({
         error={!!passwordError}
         right={
           <Pressable onPress={() => setShowPassword((v) => !v)} style={styles.eyeBtn}>
-            <Text style={styles.eyeText}>{showPassword ? "👁" : "🙈"}</Text>
+            {showPassword ? <EyeIcon /> : <EyeOffIcon />}
           </Pressable>
         }
       />
@@ -119,7 +120,7 @@ const styles = StyleSheet.create({
     marginTop: -8,
     color: "#FF3B57",
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: fonts.body.bold,
   },
   nameError: {
     marginTop: -10,
@@ -127,10 +128,6 @@ const styles = StyleSheet.create({
   eyeBtn: {
     paddingHorizontal: 8,
     paddingVertical: 8,
-  },
-  eyeText: {
-    color: "#5F584D",
-    fontWeight: "800",
   },
   consentRow: {
     flexDirection: "row",
@@ -155,14 +152,14 @@ const styles = StyleSheet.create({
   },
   checkboxTick: {
     color: "#FF7B2F",
-    fontWeight: "900",
+    fontFamily: fonts.body.black,
     fontSize: 12,
     marginTop: -1,
   },
   consentText: {
     flex: 1,
     color: "#5F584D",
-    fontWeight: "600",
+    fontFamily: fonts.body.semibold,
     fontSize: 12,
     lineHeight: 16,
   },
@@ -170,6 +167,6 @@ const styles = StyleSheet.create({
     color: "#5F584D",
     textAlign: "center",
     marginTop: 16,
-    fontWeight: "700",
+    fontFamily: fonts.body.bold,
   },
 });
