@@ -1,10 +1,11 @@
 import "react-native-gesture-handler";
 
-import { NavigationContainer } from "@react-navigation/native";
+import { NavigationContainer, createNavigationContainerRef } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, SafeAreaView, StyleSheet, View } from "react-native";
 import { useFonts } from "expo-font";
+import { Accelerometer } from "expo-sensors";
 import {
   Manrope_400Regular,
   Manrope_600SemiBold,
@@ -13,8 +14,10 @@ import {
 } from "@expo-google-fonts/manrope";
 import { SpaceGrotesk_700Bold, SpaceGrotesk_600SemiBold } from "@expo-google-fonts/space-grotesk";
 
-import { AppNavigator } from "./src/navigation/AppNavigator";
+import { AppNavigator, type RootStackParamList } from "./src/navigation/AppNavigator";
 import { getToken, setToken } from "./src/storage/token";
+
+const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -57,6 +60,39 @@ export default function App() {
     [token]
   );
 
+  useEffect(() => {
+    if (!token) return;
+    let lastShakeAt = 0;
+    let unitMode: "g" | "ms2" | null = null;
+
+    Accelerometer.setUpdateInterval(120);
+    const sub = Accelerometer.addListener(({ x, y, z }) => {
+      const mag = Math.sqrt((x || 0) ** 2 + (y || 0) ** 2 + (z || 0) ** 2);
+      if (!unitMode) unitMode = mag > 3 ? "ms2" : "g";
+      const threshold = unitMode === "ms2" ? 18 : 2.2;
+      if (mag < threshold) return;
+
+      const now = Date.now();
+      if (now - lastShakeAt < 1200) return;
+      lastShakeAt = now;
+
+      if (!navigationRef.isReady()) return;
+      const current = navigationRef.getCurrentRoute()?.name;
+      if (current === "Register" || current === "Login") return;
+
+      try {
+        // Jump to Boards tab (kanban-style boards)
+        (navigationRef as any).navigate("App", { screen: "Tabs", params: { screen: "Boards" } });
+      } catch {
+        // ignore
+      }
+    });
+
+    return () => {
+      sub.remove();
+    };
+  }, [token]);
+
   if (booting || !fontsLoaded) {
     return (
       <SafeAreaView style={styles.boot}>
@@ -68,7 +104,7 @@ export default function App() {
   return (
     <View style={styles.root}>
       <StatusBar style="light" />
-      <NavigationContainer>
+      <NavigationContainer ref={navigationRef}>
         <AppNavigator auth={auth} />
       </NavigationContainer>
     </View>
