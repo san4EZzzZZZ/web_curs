@@ -3,7 +3,6 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import type { AuthContext } from "./AppNavigator";
 import { BoardsListScreen } from "../screens/BoardsListScreen";
 import { BoardScreen } from "../screens/BoardScreen";
-import { fonts } from "../ui/typography";
 import { theme } from "../ui/theme";
 
 export type BoardsStackParamList = {
@@ -17,14 +16,11 @@ export function BoardsStack({ auth }: { auth: AuthContext }) {
   return (
     <Stack.Navigator
       screenOptions={{
-        headerStyle: { backgroundColor: theme.bg },
-        headerShadowVisible: false,
-        headerTitleStyle: { fontFamily: fonts.display.bold, color: theme.ink },
-        headerTintColor: theme.ink,
+        headerShown: false,
         contentStyle: { backgroundColor: theme.bg },
       }}
     >
-      <Stack.Screen name="BoardsHome" options={{ title: "Доски" }}>
+      <Stack.Screen name="BoardsHome">
         {({ navigation }) => (
           <BoardsListScreen
             auth={auth}
@@ -32,13 +28,16 @@ export function BoardsStack({ auth }: { auth: AuthContext }) {
           />
         )}
       </Stack.Screen>
-      <Stack.Screen
-        name="Board"
-        options={({ route }) => ({ title: route.params?.name || "Доска" })}
-      >
-        {({ route }) => <BoardScreen auth={auth} boardId={route.params.boardId} />}
+      <Stack.Screen name="Board">
+        {({ route, navigation }) => (
+          <BoardScreen
+            auth={auth}
+            boardId={route.params.boardId}
+            initialName={route.params?.name}
+            onBack={() => navigation.goBack()}
+          />
+        )}
       </Stack.Screen>
     </Stack.Navigator>
   );
 }
-

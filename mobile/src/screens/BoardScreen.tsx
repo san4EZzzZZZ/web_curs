@@ -16,6 +16,7 @@ import { AppBackground } from "../ui/AppBackground";
 import { Panel } from "../ui/Panel";
 import { fonts } from "../ui/typography";
 import { theme } from "../ui/theme";
+import { InboxBackIcon } from "../ui/taskIcons";
 
 type Card = { id: number; title: string; description?: string | null; position: number; column_id: number };
 type Column = { id: number; title: string; position: number; cards: Card[] };
@@ -24,9 +25,13 @@ type Board = { id: number; name: string; columns: Column[] };
 export function BoardScreen({
   auth,
   boardId,
+  initialName,
+  onBack,
 }: {
   auth: AuthContext;
   boardId: number;
+  initialName?: string;
+  onBack: () => void;
 }) {
   const token = auth.token;
   const [board, setBoard] = useState<Board | null>(null);
@@ -127,8 +132,11 @@ export function BoardScreen({
       <AppBackground />
       <View style={styles.root}>
         <View style={styles.header}>
+          <Pressable style={styles.backBtn} onPress={onBack} accessibilityRole="button" accessibilityLabel="Назад">
+            <InboxBackIcon />
+          </Pressable>
           <Text style={styles.h1} numberOfLines={1}>
-            {board?.name || (loading ? "Загрузка..." : "Доска")}
+            {board?.name || initialName || (loading ? "Загрузка..." : "Доска")}
           </Text>
           <Pressable style={styles.addBtn} onPress={() => setShowAddColumn(true)}>
             <Text style={styles.addBtnText}>＋</Text>
@@ -252,8 +260,18 @@ export function BoardScreen({
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: theme.bg },
   root: { flex: 1, padding: 16, gap: 12 },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  h1: { color: theme.ink, fontSize: 22, fontFamily: fonts.display.bold, flex: 1, marginRight: 12 },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: theme.line,
+    backgroundColor: theme.surface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  h1: { color: theme.ink, fontSize: 22, fontFamily: fonts.display.bold, flex: 1 },
   addBtn: {
     width: 44,
     height: 44,
@@ -308,4 +326,3 @@ const styles = StyleSheet.create({
   btnText: { color: theme.ink, fontFamily: fonts.body.bold },
   btnTextPrimary: { color: "#FFFFFF", fontFamily: fonts.body.bold },
 });
-

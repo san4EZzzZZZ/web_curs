@@ -18,7 +18,7 @@ import { Badge } from "../ui/Badge";
 import { Panel } from "../ui/Panel";
 import { fonts } from "../ui/typography";
 import { theme } from "../ui/theme";
-import { CheckboxCheckedIcon, CheckboxEmptyIcon, FilterIcon, InboxBackIcon, MoreIcon, PlusIcon, SortIcon, WorkflowGlyph } from "../ui/taskIcons";
+import { CalendarIcon, CheckboxCheckedIcon, CheckboxEmptyIcon, FilterIcon, InboxBackIcon, MoreIcon, PlusIcon, SortIcon, WorkflowGlyph } from "../ui/taskIcons";
 
 type Task = {
   id: number;
@@ -41,7 +41,9 @@ export function TasksScreen({ auth }: { auth: AuthContext }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [quickTitle, setQuickTitle] = useState("");
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [createTitle, setCreateTitle] = useState("");
+  const [createDescription, setCreateDescription] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | Task["status"]>("all");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [isTopFilterOpen, setIsTopFilterOpen] = useState(false);
@@ -49,6 +51,12 @@ export function TasksScreen({ auth }: { auth: AuthContext }) {
   const [isTopMoreOpen, setIsTopMoreOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const [calendarCursor, setCalendarCursor] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const [calendarSelected, setCalendarSelected] = useState<Date | null>(null);
 
   const [editing, setEditing] = useState<Task | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -68,6 +76,48 @@ export function TasksScreen({ auth }: { auth: AuthContext }) {
   const [viewMode, setViewMode] = useState<"list" | "kanban">("list");
   const [taskView, setTaskView] = useState<"inbox" | "tasks">("inbox");
 
+  function toDateKey(d: Date) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function monthTitle(d: Date) {
+    const months = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+    return `${months[d.getMonth()]} ${d.getFullYear()}`;
+  }
+
+  const dueCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const t of tasks) {
+      const key = String(t.due_date || "").slice(0, 10);
+      if (!key || key.length !== 10) continue;
+      map[key] = (map[key] || 0) + 1;
+    }
+    return map;
+  }, [tasks]);
+
+  const calendarDays = useMemo(() => {
+    const y = calendarCursor.getFullYear();
+    const m = calendarCursor.getMonth();
+    const first = new Date(y, m, 1);
+    const last = new Date(y, m + 1, 0);
+    const daysInMonth = last.getDate();
+    // JS Sunday=0..; convert to Monday-first index
+    const firstDay = (first.getDay() + 6) % 7;
+
+    const cells: Array<{ kind: "blank" } | { kind: "day"; date: Date; key: string }> = [];
+    for (let i = 0; i < firstDay; i++) cells.push({ kind: "blank" });
+    for (let day = 1; day <= daysInMonth; day++) {
+      const date = new Date(y, m, day);
+      cells.push({ kind: "day", date, key: toDateKey(date) });
+    }
+    while (cells.length % 7 !== 0) cells.push({ kind: "blank" });
+    return cells;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calendarCursor, dueCounts]);
+
   const visibleTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
     let next = tasks.slice();
@@ -85,6 +135,11 @@ export function TasksScreen({ auth }: { auth: AuthContext }) {
       });
     }
 
+    if (calendarSelected) {
+      const key = toDateKey(calendarSelected);
+      next = next.filter((t) => String(t.due_date || "").slice(0, 10) === key);
+    }
+
     next.sort((a, b) => {
       const ad = a.due_date ? new Date(a.due_date).getTime() : Number.MAX_SAFE_INTEGER;
       const bd = b.due_date ? new Date(b.due_date).getTime() : Number.MAX_SAFE_INTEGER;
@@ -94,7 +149,7 @@ export function TasksScreen({ auth }: { auth: AuthContext }) {
     });
 
     return next;
-  }, [filterStatus, search, sortOrder, taskView, tasks]);
+  }, [calendarSelected, filterStatus, search, sortOrder, taskView, tasks]);
 
   const load = useCallback(async () => {
     const data = await apiRequest<Task[]>("/tasks", { token });
@@ -129,20 +184,23 @@ export function TasksScreen({ auth }: { auth: AuthContext }) {
     }
   }, [load]);
 
-  async function createQuickTask() {
-    if (!quickTitle.trim()) return;
+  async function createTask() {
+    if (!createTitle.trim()) return;
     try {
       const task = await apiRequest<Task>("/tasks", {
         method: "POST",
         token,
         body: {
-          title: quickTitle.trim(),
-          description: null,
+          title: createTitle.trim(),
+          description: createDescription.trim() || null,
           status: "todo",
           priority: "medium",
+          section: taskView === "inbox" ? "inbox" : null,
         },
       });
-      setQuickTitle("");
+      setCreateTitle("");
+      setCreateDescription("");
+      setIsCreateOpen(false);
       setTasks((prev) => [task, ...prev]);
     } catch (e: any) {
       Alert.alert("Ошибка", e?.message || "Не удалось создать задачу");
@@ -256,42 +314,63 @@ export function TasksScreen({ auth }: { auth: AuthContext }) {
           <Pressable style={styles.iconBtn} onPress={() => setTaskView((v) => (v === "inbox" ? "tasks" : "inbox"))}>
             <InboxBackIcon />
           </Pressable>
-          <Text style={styles.h1}>{taskView === "inbox" ? "Входящие" : "Задачи"}</Text>
+          <View style={styles.headTitle}>
+            <Text style={styles.h1}>{taskView === "inbox" ? "Входящие" : "Задачи"}</Text>
+            {!!calendarSelected && (
+              <View style={styles.datePill}>
+                <Text style={styles.datePillText}>{toDateKey(calendarSelected).split("-").reverse().join(".")}</Text>
+              </View>
+            )}
+          </View>
           <View style={styles.inboxTools}>
             <Pressable
               onPress={() => {
                 setIsTopFilterOpen((v) => !v);
                 setIsTopSortOpen(false);
                 setIsTopMoreOpen(false);
+                setIsCalendarOpen(false);
               }}
               style={[styles.iconBtn, isTopFilterOpen && styles.iconBtnActive]}
             >
-              <FilterIcon color={isTopFilterOpen ? "#FFFFFF" : "#6D6558"} />
+              <FilterIcon color={isTopFilterOpen ? theme.ink : "#6D6558"} />
             </Pressable>
             <Pressable
               onPress={() => {
                 setIsTopSortOpen((v) => !v);
                 setIsTopFilterOpen(false);
                 setIsTopMoreOpen(false);
+                setIsCalendarOpen(false);
               }}
               style={[styles.iconBtn, isTopSortOpen && styles.iconBtnActive]}
             >
-              <SortIcon color={isTopSortOpen ? "#FFFFFF" : "#6D6558"} />
+              <SortIcon color={isTopSortOpen ? theme.ink : "#6D6558"} />
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setIsCalendarOpen((v) => !v);
+                setIsTopFilterOpen(false);
+                setIsTopSortOpen(false);
+                setIsTopMoreOpen(false);
+              }}
+              style={[styles.iconBtn, isCalendarOpen && styles.iconBtnActive]}
+            >
+              <CalendarIcon color={isCalendarOpen ? theme.ink : "#6D6558"} />
             </Pressable>
             <Pressable
               onPress={() => {
                 setIsTopMoreOpen((v) => !v);
                 setIsTopFilterOpen(false);
                 setIsTopSortOpen(false);
+                setIsCalendarOpen(false);
               }}
               style={[styles.iconBtn, isTopMoreOpen && styles.iconBtnActive]}
             >
-              <MoreIcon color={isTopMoreOpen ? "#FFFFFF" : "#6D6558"} />
+              <MoreIcon color={isTopMoreOpen ? theme.ink : "#6D6558"} />
             </Pressable>
           </View>
         </View>
 
-        {(isTopFilterOpen || isTopSortOpen || isTopMoreOpen) && (
+        {(isTopFilterOpen || isTopSortOpen || isTopMoreOpen || isCalendarOpen) && (
           <Panel padding={12}>
             {isTopFilterOpen && (
               <View style={styles.topRow}>
@@ -328,6 +407,71 @@ export function TasksScreen({ auth }: { auth: AuthContext }) {
                 </Pressable>
               </View>
             )}
+            {isCalendarOpen && (
+              <View style={styles.calendarWrap}>
+                <View style={styles.calendarHeader}>
+                  <Pressable style={styles.calNav} onPress={() => setCalendarCursor((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))}>
+                    <Text style={styles.calNavText}>‹</Text>
+                  </Pressable>
+                  <Text style={styles.calendarTitle}>{monthTitle(calendarCursor)}</Text>
+                  <Pressable style={styles.calNav} onPress={() => setCalendarCursor((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))}>
+                    <Text style={styles.calNavText}>›</Text>
+                  </Pressable>
+                </View>
+
+                <View style={styles.calendarWeek}>
+                  {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((w) => (
+                    <Text key={w} style={styles.calendarWeekText}>
+                      {w}
+                    </Text>
+                  ))}
+                </View>
+
+                <View style={styles.calendarGrid}>
+                  {calendarDays.map((cell, idx) => {
+                    if (cell.kind === "blank") return <View key={`b-${idx}`} style={styles.calendarCell} />;
+                    const selected = calendarSelected ? toDateKey(calendarSelected) === cell.key : false;
+                    const cnt = dueCounts[cell.key] || 0;
+                    return (
+                      <Pressable
+                        key={cell.key}
+                        style={[styles.calendarCell, selected && styles.calendarCellActive]}
+                        onPress={() => {
+                          setCalendarSelected(new Date(cell.date.getFullYear(), cell.date.getMonth(), cell.date.getDate()));
+                          setIsCalendarOpen(false);
+                        }}
+                      >
+                        <Text style={[styles.calendarDayText, selected && styles.calendarDayTextActive]}>{cell.date.getDate()}</Text>
+                        {!!cnt && <View style={[styles.calendarDot, selected && styles.calendarDotActive]} />}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.calendarActions}>
+                  <Pressable
+                    style={[styles.filterChip, styles.calendarAction]}
+                    onPress={() => {
+                      setCalendarSelected(null);
+                      setIsCalendarOpen(false);
+                    }}
+                  >
+                    <Text style={styles.filterChipText}>Сбросить</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.filterChip, styles.filterChipActive, styles.calendarAction]}
+                    onPress={() => {
+                      const t = new Date();
+                      setCalendarCursor(new Date(t.getFullYear(), t.getMonth(), 1));
+                      setCalendarSelected(new Date(t.getFullYear(), t.getMonth(), t.getDate()));
+                      setIsCalendarOpen(false);
+                    }}
+                  >
+                    <Text style={styles.filterChipTextActive}>Сегодня</Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
             {isTopMoreOpen && (
               <View style={styles.topRow}>
                 <Pressable onPress={() => setIsSearchOpen(true)} style={[styles.btn, styles.btnGhost]}>
@@ -344,20 +488,19 @@ export function TasksScreen({ auth }: { auth: AuthContext }) {
           </Panel>
         )}
 
-        <View style={styles.quickAdd}>
-          <View style={styles.quickPlus}>
+        <Pressable
+          style={styles.addTaskBtn}
+          onPress={() => {
+            setIsCreateOpen(true);
+            setCreateTitle("");
+            setCreateDescription("");
+          }}
+        >
+          <View style={styles.addTaskPlus}>
             <PlusIcon />
           </View>
-          <TextInput
-            style={styles.quickInput}
-            value={quickTitle}
-            onChangeText={setQuickTitle}
-            placeholder="Добавить задачу"
-            placeholderTextColor={theme.muted}
-            onSubmitEditing={createQuickTask}
-            returnKeyType="done"
-          />
-        </View>
+          <Text style={styles.addTaskText}>Добавить задачу</Text>
+        </Pressable>
 
         {viewMode === "list" ? (
           <View style={styles.taskListWrap}>
@@ -464,6 +607,57 @@ export function TasksScreen({ auth }: { auth: AuthContext }) {
         </View>
       </Modal>
 
+      <Modal visible={isCreateOpen} transparent animationType="fade" onRequestClose={() => setIsCreateOpen(false)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setIsCreateOpen(false)} />
+        <View style={styles.createCard}>
+          <View style={styles.createHead}>
+            <Text style={styles.createTitle}>Новая задача</Text>
+            <Pressable style={styles.createClose} onPress={() => setIsCreateOpen(false)} accessibilityRole="button" accessibilityLabel="Закрыть">
+              <Text style={styles.createCloseText}>×</Text>
+            </Pressable>
+          </View>
+
+          <TextInput
+            style={styles.createTitleInput}
+            value={createTitle}
+            onChangeText={setCreateTitle}
+            placeholder="Название задачи"
+            placeholderTextColor={theme.muted}
+          />
+
+          <View style={styles.createLabelRow}>
+            <Text style={styles.createLabel}>Описание</Text>
+          </View>
+          <TextInput
+            style={[styles.createInput, styles.createInputMultiline]}
+            value={createDescription}
+            onChangeText={setCreateDescription}
+            placeholder="Введите текст"
+            placeholderTextColor={theme.muted}
+            multiline
+          />
+
+          <View style={styles.createDivider} />
+          <Text style={styles.createLabel}>Файлы</Text>
+          <Pressable
+            onPress={() => Alert.alert("Файлы", "Добавление файлов сделаем следующим шагом.")}
+            style={styles.createFileBtn}
+          >
+            <Text style={styles.createFileBtnText}>＋ Добавить файл</Text>
+          </Pressable>
+          <Text style={styles.createHint}>Не более 5 файлов, каждый до 10 МБ</Text>
+
+          <View style={styles.createActions}>
+            <Pressable style={[styles.btn, styles.btnGhost]} onPress={() => setIsCreateOpen(false)}>
+              <Text style={styles.btnText}>Отмена</Text>
+            </Pressable>
+            <Pressable style={[styles.btn, styles.btnPrimary, !createTitle.trim() && styles.btnDisabled]} onPress={createTask} disabled={!createTitle.trim()}>
+              <Text style={styles.btnTextPrimary}>Создать</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={!!editing} transparent animationType="fade" onRequestClose={() => setEditing(null)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setEditing(null)} />
         <View style={styles.modalCard}>
@@ -567,12 +761,31 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
+  headTitle: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
   h1: {
     margin: 0 as any,
     color: theme.ink,
     fontSize: 24,
     fontFamily: fonts.display.bold,
-    flex: 1,
+    flexShrink: 1,
+  },
+  datePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: theme.line,
+    backgroundColor: theme.surface,
+  },
+  datePillText: {
+    color: theme.muted,
+    fontFamily: fonts.body.bold,
+    fontSize: 12,
   },
   inboxTools: {
     flexDirection: "row",
@@ -589,8 +802,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   iconBtnActive: {
-    backgroundColor: theme.primary,
-    borderColor: theme.primary,
+    backgroundColor: "#EBE2D3",
+    borderColor: "#CFC4B2",
   },
   controls: {
     flexDirection: "row",
@@ -614,6 +827,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.primary,
   },
+  btnDisabled: { opacity: 0.55 },
   btnDanger: {
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
@@ -659,17 +873,42 @@ const styles = StyleSheet.create({
     borderColor: theme.line,
   },
   filterChipActive: {
-    backgroundColor: theme.primary,
-    borderColor: theme.primary,
+    backgroundColor: "#EBE2D3",
+    borderColor: "#CFC4B2",
   },
   filterChipText: {
     color: theme.ink,
     fontFamily: fonts.body.bold,
   },
   filterChipTextActive: {
-    color: "#FFFFFF",
+    color: theme.ink,
     fontFamily: fonts.body.bold,
   },
+  calendarWrap: { gap: 10 },
+  calendarHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  calendarTitle: { color: theme.ink, fontFamily: fonts.display.bold, fontSize: 14 },
+  calNav: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: theme.line,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  calNavText: { color: theme.ink, fontFamily: fonts.body.black, fontSize: 18, marginTop: -1 },
+  calendarWeek: { flexDirection: "row" },
+  calendarWeekText: { flex: 1, textAlign: "center", color: theme.muted, fontFamily: fonts.body.semibold, fontSize: 11 },
+  calendarGrid: { flexDirection: "row", flexWrap: "wrap" },
+  calendarCell: { width: "14.2857%", aspectRatio: 1, alignItems: "center", justifyContent: "center" },
+  calendarCellActive: { backgroundColor: "#EBE2D3", borderRadius: 14 },
+  calendarDayText: { color: theme.ink, fontFamily: fonts.body.black, fontSize: 13 },
+  calendarDayTextActive: { color: theme.ink },
+  calendarDot: { width: 6, height: 6, borderRadius: 999, backgroundColor: theme.accent, marginTop: 4, opacity: 0.55 },
+  calendarDotActive: { opacity: 1 },
+  calendarActions: { flexDirection: "row", gap: 10, marginTop: 2 },
+  calendarAction: { flex: 1 },
   taskListWrap: {
     flex: 1,
   },
@@ -878,7 +1117,7 @@ const styles = StyleSheet.create({
     marginVertical: 8,
     marginHorizontal: 4,
   },
-  quickAdd: {
+  addTaskBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
@@ -889,7 +1128,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  quickPlus: {
+  addTaskPlus: {
     width: 26,
     height: 26,
     borderRadius: 10,
@@ -899,10 +1138,61 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  quickInput: {
-    flex: 1,
-    color: theme.ink,
+  addTaskText: {
+    color: theme.muted,
     fontFamily: fonts.body.black,
     fontSize: 14,
   },
+  createCard: {
+    position: "absolute",
+    left: 14,
+    right: 14,
+    top: 90,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.line,
+    borderRadius: 16,
+    padding: 14,
+    gap: 10,
+  },
+  createHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  createTitle: { color: theme.muted, fontFamily: fonts.body.bold, fontSize: 14 },
+  createClose: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  createCloseText: { color: theme.muted, fontFamily: fonts.body.black, fontSize: 26, marginTop: -4 },
+  createTitleInput: {
+    borderWidth: 1,
+    borderColor: theme.line,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    color: theme.ink,
+    fontFamily: fonts.display.bold,
+    fontSize: 22,
+  },
+  createLabelRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 2 },
+  createLabel: { color: theme.muted, fontFamily: fonts.body.black, fontSize: 14 },
+  createInput: {
+    borderWidth: 1,
+    borderColor: theme.line,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    color: theme.ink,
+    fontFamily: fonts.body.regular,
+    fontSize: 14,
+  },
+  createInputMultiline: { minHeight: 120, textAlignVertical: "top" },
+  createDivider: { height: 1, backgroundColor: theme.line, marginTop: 6 },
+  createFileBtn: { paddingVertical: 8 },
+  createFileBtnText: { color: theme.accent, fontFamily: fonts.body.black, fontSize: 14 },
+  createHint: { color: theme.muted, fontFamily: fonts.body.semibold, fontSize: 12, opacity: 0.9 },
+  createActions: { flexDirection: "row", gap: 10, marginTop: 6 },
 });

@@ -43,6 +43,16 @@ export function MoreIcon({ color = "#6D6558" }: { color?: string }) {
   );
 }
 
+export function CalendarIcon({ color = "#6D6558" }: { color?: string }) {
+  return (
+    <Svg width={18} height={18} viewBox="0 0 24 24">
+      <Rect x="4.5" y="6.5" width="15" height="13" rx="3" fill="none" stroke={color} strokeWidth={2} />
+      <Path d="M7.5 4.8v3.4M16.5 4.8v3.4" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" />
+      <Path d="M4.5 10h15" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
 export function PlusIcon({ color = "#6D6558" }: { color?: string }) {
   return (
     <Svg width={18} height={18} viewBox="0 0 24 24">
